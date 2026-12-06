@@ -4,4 +4,3 @@
 .pytest_cache
 .env
 .env.*
-mock_data/generated

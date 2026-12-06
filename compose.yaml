@@ -8,52 +8,13 @@ services:
       DEMO_RESET_URL: ${DEMO_RESET_URL:-}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn eke_ops.api.app:app --host 0.0.0.0 --port 8000"]
     ports:
       - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      db-init:
-        condition: service_completed_successfully
-    networks: [eke-network]
+    networks: [eke-network, backend-database-network]
 
-  db-init:
-    image: postgres:17
-    environment:
-      PGHOST: ${POSTGRES_INTERNAL_HOST:-postgres}
-      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
-      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
-      LEGACY_POSTGRES_DB: ${LEGACY_POSTGRES_DB:-eke_ops}
-    volumes:
-      - ./docker/init-dev-db.sh:/init-dev-db.sh:ro
-    entrypoint: ["sh", "/init-dev-db.sh"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks: [eke-network]
-
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
-      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
-    ports:
-      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5433}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d postgres"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks: [eke-network]
-
-volumes:
-  postgres_data:
-    name: ${POSTGRES_VOLUME_NAME:-eke-ops_postgres_data}
 networks:
   eke-network:
     name: ${EKE_NETWORK_NAME:-eke-ops-network}
+  backend-database-network:
+    external: true
+    name: ${DATABASE_NETWORK_NAME:-eke-ops-database-network}
