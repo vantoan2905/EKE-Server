@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from eke_ops.api.v1 import routes as api
+from eke_ops.modules.knowledge import controller as api, service
+from eke_ops.modules.knowledge import repository
 from eke_ops.api.app import app
 from eke_ops.modules.identity.policy import Principal
 
@@ -16,9 +17,9 @@ def test_document_read_denied_before_fetching_chunks(monkeypatch):
                 'classification': 'confidential', 'departments': ['finance'], 'projects': ['p']}
     connection = Mock()
     connection.execute.return_value.first.return_value = (SimpleNamespace(**document), 'org')
-    monkeypatch.setattr(api, 'Session', lambda engine: nullcontext(connection))
+    monkeypatch.setattr(service, 'Session', lambda engine: nullcontext(connection))
     audit = Mock()
-    monkeypatch.setattr(api, 'record_decision', audit)
+    monkeypatch.setattr(service, 'record_decision', audit)
 
     with pytest.raises(HTTPException) as error:
         api.read_document('d', principal)
@@ -38,7 +39,7 @@ def test_document_response_contract_omits_authorization_fields():
 
     principal = Principal('u', 'org', 'Employee', frozenset(), frozenset())
     document = DocumentAccess('d', 'Title', 1, 'internal', 'org', 'org', (), ())
-    summary = api.document_summary(principal, document)
+    summary = service.document_summary(principal, document)
     assert summary.model_dump() == {'id': 'd', 'title': 'Title', 'version': 1, 'classification': 'internal'}
     schema = app.openapi()
     assert 'DocumentResponse' in schema['components']['schemas']

@@ -13,7 +13,10 @@ from sqlalchemy import create_engine, text
 
 from eke_ops.api.app import app
 from eke_ops.core.config import settings
-from eke_ops.infrastructure.auth import accounts, demo, guard
+from eke_ops.infrastructure.auth import guard
+from eke_ops.modules.authentication import repository as accounts
+from eke_ops.modules.user import repository as demo
+from eke_ops.modules.knowledge import repository as knowledge_repository
 from eke_ops.api.v1 import routes as api_module
 from eke_ops.modules.identity import audit
 
@@ -28,6 +31,7 @@ def client(monkeypatch):
     monkeypatch.setattr(guard, "engine", engine)
     monkeypatch.setattr(demo, "engine", engine)
     monkeypatch.setattr(api_module, "engine", engine)
+    monkeypatch.setattr(knowledge_repository, "engine", engine)
     monkeypatch.setattr(audit, "engine", engine)
     monkeypatch.setattr(settings, "enable_demo_auth", True)
     monkeypatch.setattr(settings, "enable_demo_password_reset", True)
