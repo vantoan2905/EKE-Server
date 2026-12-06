@@ -10,7 +10,7 @@ from eke_ops.modules.identity.policy import Principal
 
 def test_document_read_denied_before_fetching_chunks(monkeypatch):
     principal = Principal('u', 'org', 'Employee', frozenset({'engineering'}), frozenset({'p'}))
-    document = {'id': 'd', 'organization_id': 'org', 'workspace_organization_id': 'org',
+    document = {'id': 'd', 'title': 'Test', 'version': 1, 'organization_id': 'org', 'workspace_organization_id': 'org',
                 'classification': 'confidential', 'departments': ['finance'], 'projects': ['p']}
     connection = Mock()
     connection.execute.return_value.mappings.return_value.first.return_value = document
@@ -29,3 +29,14 @@ def test_openapi_exposes_document_routes():
     paths = api.app.openapi()['paths']
     assert '/documents' in paths
     assert '/documents/{document_id}' in paths
+
+
+def test_document_response_contract_omits_authorization_fields():
+    from eke_ops.modules.knowledge.dto import DocumentAccess
+
+    principal = Principal('u', 'org', 'Employee', frozenset(), frozenset())
+    document = DocumentAccess('d', 'Title', 1, 'internal', 'org', 'org', (), ())
+    summary = api.document_summary(principal, document)
+    assert summary.model_dump() == {'id': 'd', 'title': 'Title', 'version': 1, 'classification': 'internal'}
+    schema = api.app.openapi()
+    assert 'DocumentResponse' in schema['components']['schemas']

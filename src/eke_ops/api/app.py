@@ -7,10 +7,11 @@ from fastapi.responses import RedirectResponse
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from eke_ops.api.dto import DocumentChunk, DocumentResponse, DocumentSummary, HealthResponse
+from eke_ops.modules.knowledge.dto import DocumentAccess, DocumentScope
 from eke_ops.infrastructure.db.session import engine
 from eke_ops.infrastructure.auth.demo import get_demo_principal
 from eke_ops.infrastructure.auth.accounts import router as accounts_router
@@ -18,11 +19,6 @@ from eke_ops.infrastructure.auth.guard import authenticate, public
 from eke_ops.core.config import settings
 from eke_ops.modules.identity.audit import record_decision
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal, authorize
-
-class HealthResponse(BaseModel):
-    status: str
-    database: str
-
 
 app = FastAPI(
     dependencies=[Depends(authenticate)],
@@ -95,31 +91,31 @@ PrincipalDep = Annotated[Principal, Depends(get_demo_principal)]
 
 
 @authorize("document:read")
-def document_summary(principal: Principal, document: dict) -> dict:
-    return {key: document[key] for key in ("id", "title", "version", "classification")}
+def document_summary(principal: Principal, document: DocumentAccess) -> DocumentSummary:
+    return DocumentSummary(id=document.id, title=document.title, version=document.version,
+                           classification=document.classification)
 
 
 @authorize("document:read")
-def document_chunks(principal: Principal, document: dict, connection) -> list[dict]:
-    return [dict(chunk) for chunk in connection.execute(
+def document_chunks(principal: Principal, document: DocumentAccess, connection) -> list[DocumentChunk]:
+    return [DocumentChunk(**chunk) for chunk in connection.execute(
         text("SELECT id, text FROM eke_dev.document_chunks WHERE document_id = :document_id ORDER BY id"),
-        {"document_id": document["id"]},
+        {"document_id": document.id},
     ).mappings().all()]
 
 
 @authorize("document:read")
-def require_document_listing(principal: Principal, resource: dict) -> None:
+def require_document_listing(principal: Principal, resource: DocumentScope) -> None:
     pass
 
 
-@app.get("/documents", tags=["Documents"], summary="List documents accessible to the demo user")
-def list_documents(principal: PrincipalDep) -> list[dict]:
+@app.get("/documents", tags=["Documents"], summary="List documents accessible to the demo user", response_model=list[DocumentSummary])
+def list_documents(principal: PrincipalDep) -> list[DocumentSummary]:
     try:
-        require_document_listing(principal, {
-            "organization_id": principal.organization_id,
-            "workspace_organization_id": principal.organization_id,
-            "classification": "internal",
-        })
+        require_document_listing(principal, DocumentScope(
+            organization_id=principal.organization_id,
+            workspace_organization_id=principal.organization_id,
+        ))
     except AuthorizationDenied as exc:
         record_decision(principal, "document:read", "document_list", None, False, exc.reason)
         raise HTTPException(status_code=403, detail="document listing denied") from exc
@@ -138,15 +134,15 @@ def list_documents(principal: PrincipalDep) -> list[dict]:
     visible = []
     for doc in documents:
         try:
-            visible.append(document_summary(principal, doc))
+            visible.append(document_summary(principal, DocumentAccess.from_row(doc)))
         except AuthorizationDenied:
             continue
     record_decision(principal, "document:read", "document_list", None, True, "filtered")
     return visible
 
 
-@app.get("/documents/{document_id}", tags=["Documents"], summary="Read an authorized document")
-def read_document(document_id: str, principal: PrincipalDep) -> dict:
+@app.get("/documents/{document_id}", tags=["Documents"], summary="Read an authorized document", response_model=DocumentResponse)
+def read_document(document_id: str, principal: PrincipalDep) -> DocumentResponse:
     with engine.connect() as connection:
         document = connection.execute(
             text("""
@@ -160,13 +156,12 @@ def read_document(document_id: str, principal: PrincipalDep) -> dict:
         ).mappings().first()
         if document is None:
             raise HTTPException(status_code=404, detail="document not found")
+        document = DocumentAccess.from_row(document)
         try:
             chunks = document_chunks(principal, document, connection)
         except AuthorizationDenied as exc:
             record_decision(principal, "document:read", "document", document_id, False, exc.reason)
             raise HTTPException(status_code=404, detail="document not found") from exc
     record_decision(principal, "document:read", "document", document_id, True, "allowed")
-    return {
-        "id": document["id"], "title": document["title"], "version": document["version"],
-        "classification": document["classification"], "chunks": chunks,
-    }
+    return DocumentResponse(id=document.id, title=document.title, version=document.version,
+                            classification=document.classification, chunks=chunks)
