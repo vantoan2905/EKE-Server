@@ -54,3 +54,17 @@ def test_decorator_blocks_operation_before_it_runs_and_preserves_reason() -> Non
         read_document(engineer, denied_doc)
     assert error.value.reason == "department_denied"
     assert calls == [allowed_doc]
+
+
+def test_typed_document_scope_preserves_authorization_rules() -> None:
+    from eke_ops.modules.knowledge.dto import DocumentAccess, DocumentScope
+
+    user = principal("user-eng", "org-northstar", {"engineering"})
+    document = DocumentAccess.from_row({
+        "id": "doc", "title": "Budget", "version": 1,
+        "organization_id": "org-northstar", "workspace_organization_id": "org-northstar",
+        "classification": "confidential", "departments": ["finance"], "projects": ["atlas"],
+    })
+    assert check_authorization(user, "document:read", document) == (False, "department_denied")
+    scope = DocumentScope("org-northstar", "org-northstar")
+    assert check_authorization(user, "document:read", scope) == (True, "allowed")

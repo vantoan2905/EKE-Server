@@ -9,10 +9,11 @@ from uuid import uuid4
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from eke_ops.api.dto import (AccountResponse, Credentials, ForgotPassword, LoginResponse,
+                             MessageResponse, Registration, ResetPassword)
 from eke_ops.core.config import settings
 from eke_ops.infrastructure.db.session import engine
 from eke_ops.infrastructure.auth.guard import public, signing_key
@@ -20,24 +21,6 @@ from eke_ops.infrastructure.auth.guard import public, signing_key
 router = APIRouter(prefix="/auth", tags=["Demo authentication"])
 ITERATIONS = 600_000
 logger = logging.getLogger("uvicorn.error")
-
-
-class Credentials(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=8, max_length=128)
-
-
-class Registration(Credentials):
-    display_name: str = Field(min_length=1, max_length=60)
-
-
-class ForgotPassword(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
-
-
-class ResetPassword(BaseModel):
-    token: str = Field(min_length=32, max_length=256)
-    password: str = Field(min_length=8, max_length=128)
 
 
 def password_hash(password: str, salt: str) -> str:
@@ -65,9 +48,9 @@ def reset_enabled() -> None:
         raise HTTPException(status_code=503, detail="demo reset URL is not configured")
 
 
-@router.post("/forgot-password", status_code=202, dependencies=[Depends(reset_enabled)])
+@router.post("/forgot-password", status_code=202, dependencies=[Depends(reset_enabled)], response_model=MessageResponse)
 @public
-def forgot_password(body: ForgotPassword) -> dict:
+def forgot_password(body: ForgotPassword) -> MessageResponse:
     email = normalize_email(body.email)
     token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(token.encode()).hexdigest()
@@ -81,12 +64,12 @@ def forgot_password(body: ForgotPassword) -> dict:
                 {"token_hash": token_hash, "account_id": account_id})
     if account_id:
         logger.warning("Local demo password reset link: %s#reset-password=%s", settings.demo_reset_url.split("#", 1)[0], token)
-    return {"detail": "If the account exists, a reset link has been issued."}
+    return MessageResponse(detail="If the account exists, a reset link has been issued.")
 
 
-@router.post("/reset-password", dependencies=[Depends(reset_enabled)])
+@router.post("/reset-password", dependencies=[Depends(reset_enabled)], response_model=MessageResponse)
 @public
-def reset_password(body: ResetPassword) -> dict:
+def reset_password(body: ResetPassword) -> MessageResponse:
     token_hash = hashlib.sha256(body.token.encode()).hexdigest()
     encoded = password_hash(body.password, secrets.token_hex(16))
     with engine.begin() as connection:
@@ -98,12 +81,12 @@ def reset_password(body: ResetPassword) -> dict:
         connection.execute(text("UPDATE eke_dev.accounts SET password_hash = :password WHERE id = :id"),
                            {"password": encoded, "id": account_id})
         connection.execute(text("DELETE FROM eke_dev.account_sessions WHERE account_id = :id"), {"id": account_id})
-    return {"detail": "password updated"}
+    return MessageResponse(detail="password updated")
 
 
-@router.post("/register", status_code=201, dependencies=[Depends(demo_enabled)])
+@router.post("/register", status_code=201, dependencies=[Depends(demo_enabled)], response_model=AccountResponse)
 @public
-def register(body: Registration) -> dict:
+def register(body: Registration) -> AccountResponse:
     name = body.display_name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="display name required")
@@ -116,12 +99,12 @@ def register(body: Registration) -> dict:
                 VALUES (:id, :email, :display_name, :password_hash)"""), account)
     except IntegrityError as exc:
         raise HTTPException(status_code=409, detail="email already registered") from exc
-    return {key: account[key] for key in ("id", "email", "display_name")}
+    return AccountResponse(id=account["id"], email=account["email"], display_name=account["display_name"])
 
 
-@router.post("/login", dependencies=[Depends(demo_enabled)])
+@router.post("/login", dependencies=[Depends(demo_enabled)], response_model=LoginResponse)
 @public
-def login(body: Credentials) -> dict:
+def login(body: Credentials) -> LoginResponse:
     key = signing_key()
     email = normalize_email(body.email)
     with engine.begin() as connection:
@@ -138,13 +121,15 @@ def login(body: Credentials) -> dict:
         connection.execute(text("""INSERT INTO eke_dev.account_sessions (token_hash, account_id, expires_at)
             VALUES (:token_hash, :account_id, :expires_at)"""),
             {"token_hash": hashlib.sha256(jti.encode()).hexdigest(), "account_id": account["id"], "expires_at": expires_at})
-    return {"access_token": token, "token_type": "bearer", "expires_in": 28800,
-            "user": {key: account[key] for key in ("id", "email", "display_name")}}
+    return LoginResponse(access_token=token, token_type="bearer", expires_in=28800,
+                         user=AccountResponse(id=account["id"], email=account["email"],
+                                              display_name=account["display_name"]))
 
 
-@router.get("/me", dependencies=[Depends(demo_enabled)])
-def me(request: Request) -> dict:
-    return {key: request.state.account[key] for key in ("id", "email", "display_name")}
+@router.get("/me", dependencies=[Depends(demo_enabled)], response_model=AccountResponse)
+def me(request: Request) -> AccountResponse:
+    return AccountResponse(id=request.state.account.id, email=request.state.account.email,
+                           display_name=request.state.account.display_name)
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(demo_enabled)])

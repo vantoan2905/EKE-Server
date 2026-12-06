@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from eke_ops.core.config import settings
 from eke_ops.infrastructure.db.session import engine
+from eke_ops.modules.identity.dto import AuthenticatedAccount
 
 F = TypeVar("F", bound=Callable)
 bearer = HTTPBearer(auto_error=False)
@@ -48,5 +49,5 @@ def authenticate(request: Request, credentials: HTTPAuthorizationCredentials | N
             {"token_hash": token_hash, "account_id": claims["sub"]}).mappings().first()
     if account is None:
         raise HTTPException(status_code=401, detail="invalid or expired token", headers={"WWW-Authenticate": "Bearer"})
-    request.state.account = dict(account)
+    request.state.account = AuthenticatedAccount.from_row(account)
     request.state.token_hash = token_hash
