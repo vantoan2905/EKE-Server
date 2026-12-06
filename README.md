@@ -16,6 +16,16 @@ uv run uvicorn eke_ops.api.app:app --host 127.0.0.1 --port 8000
 
 Open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
 
+## Run with Docker Compose
+
+Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
+
+```bash
+docker compose up -d --build
+```
+
+This starts the API, database initialization and PostgreSQL. `DATABASE_URL` is for a locally running Python process; `COMPOSE_DATABASE_URL` is used by the API container. The named volume `eke-ops_postgres_data` preserves existing development data. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`. Stop a stack before running the same services through the root Compose file to avoid port conflicts.
+
 ## Build and run independently
 
 Build the image from this directory:
