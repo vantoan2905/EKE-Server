@@ -24,7 +24,7 @@ Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
 docker compose up -d --build
 ```
 
-This starts the API, database initialization and PostgreSQL. `DATABASE_URL` is for a locally running Python process; `COMPOSE_DATABASE_URL` is used by the API container. The named volume `eke-ops_postgres_data` preserves existing development data. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`. Stop a stack before running the same services through the root Compose file to avoid port conflicts.
+Start the independent [EKE-DB](https://github.com/vantoan2905/EKE-DB) service first and wait for its `db-init` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-DB. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
 
 ## Build and run independently
 
