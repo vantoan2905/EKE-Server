@@ -23,7 +23,7 @@ Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
 docker compose up -d --build
 ```
 
-Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-DB) service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
+Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-Infra) service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
 
 ## Build and run independently
 
