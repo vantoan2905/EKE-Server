@@ -1,0 +1,38 @@
+# EKE Ops backend
+
+The backend is an independent Python 3.12 application with FastAPI, PostgreSQL and Alembic. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
+
+## Run locally
+
+Create the database separately and make it accessible through `DATABASE_URL`. From this directory:
+
+```bash
+cp .env.example .env
+# Edit DATABASE_URL and JWT_SECRET_KEY for your environment.
+uv sync
+uv run alembic upgrade head
+uv run uvicorn eke_ops.api.app:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
+
+## Build and run independently
+
+Build the image from this directory:
+
+```bash
+docker build -t eke-ops-api .
+```
+
+Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations once before starting or updating the API:
+
+```bash
+docker run --rm --env-file /path/to/backend.env eke-ops-api alembic upgrade head
+docker run -d --name eke-ops-api --env-file /path/to/backend.env -p 8000:8000 eke-ops-api
+```
+
+The external PostgreSQL service and the container must be able to reach each other. A database URL containing `localhost` points to the container itself, not the host. Configure container networking and the database host accordingly.
+
+For a frontend served from a different origin that calls this API directly, set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins, such as `https://frontend.example.com`. Leave it empty when requests are routed through a same-origin proxy. Restart the API after changing CORS settings.
+
+Demo authentication and the log-based password reset are for local development; the reset link is written to server logs and must not be enabled for production. No production identity provider is implemented yet.
