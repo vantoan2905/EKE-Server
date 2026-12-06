@@ -23,7 +23,7 @@ Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
 docker compose up -d --build
 ```
 
-Start the independent [EKE-DB](https://github.com/vantoan2905/EKE-DB) service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-DB. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
+Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-DB) service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
 
 ## Build and run independently
 
@@ -33,7 +33,7 @@ Build the image from this directory:
 docker build -t eke-ops-api .
 ```
 
-Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations using EKE-DB before starting or updating the API:
+Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations using EKE-Infra before starting or updating the API:
 
 ```bash
 docker run -d --name eke-ops-api --env-file /path/to/backend.env -p 8000:8000 eke-ops-api
