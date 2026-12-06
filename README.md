@@ -1,6 +1,6 @@
 # EKE Ops backend
 
-The backend is an independent Python 3.12 application with FastAPI, PostgreSQL and Alembic. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
+The backend is an independent Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
 
 ## Run locally
 
@@ -10,7 +10,6 @@ Create the database separately and make it accessible through `DATABASE_URL`. Fr
 cp .env.example .env
 # Edit DATABASE_URL and JWT_SECRET_KEY for your environment.
 uv sync
-uv run alembic upgrade head
 uv run uvicorn eke_ops.api.app:app --host 127.0.0.1 --port 8000
 ```
 
@@ -24,7 +23,7 @@ Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
 docker compose up -d --build
 ```
 
-This starts the API, database initialization and PostgreSQL. `DATABASE_URL` is for a locally running Python process; `COMPOSE_DATABASE_URL` is used by the API container. The named volume `eke-ops_postgres_data` preserves existing development data. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`. Stop a stack before running the same services through the root Compose file to avoid port conflicts.
+Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-DB) service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
 
 ## Build and run independently
 
@@ -34,10 +33,9 @@ Build the image from this directory:
 docker build -t eke-ops-api .
 ```
 
-Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations once before starting or updating the API:
+Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations using EKE-Infra before starting or updating the API:
 
 ```bash
-docker run --rm --env-file /path/to/backend.env eke-ops-api alembic upgrade head
 docker run -d --name eke-ops-api --env-file /path/to/backend.env -p 8000:8000 eke-ops-api
 ```
 
