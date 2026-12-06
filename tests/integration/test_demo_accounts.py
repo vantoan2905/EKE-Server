@@ -109,6 +109,10 @@ def test_document_identity_is_server_assigned(client):
         response = api.get(f"/documents/{document}", headers={"Authorization": f"Bearer {token}", "X-Demo-User": "someone-else"})
         assert response.status_code == 200
         assert response.json()["id"] == document
+        listing = api.get("/documents", headers={"Authorization": f"Bearer {token}"})
+        assert listing.status_code == 200
+        assert [item["id"] for item in listing.json()] == [document]
+        assert set(listing.json()[0]) == {"id", "title", "version", "classification"}
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM eke_dev.audit_events WHERE user_id = :user"), {"user": user})

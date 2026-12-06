@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 from unittest.mock import Mock
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -13,8 +14,8 @@ def test_document_read_denied_before_fetching_chunks(monkeypatch):
     document = {'id': 'd', 'title': 'Test', 'version': 1, 'organization_id': 'org', 'workspace_organization_id': 'org',
                 'classification': 'confidential', 'departments': ['finance'], 'projects': ['p']}
     connection = Mock()
-    connection.execute.return_value.mappings.return_value.first.return_value = document
-    monkeypatch.setattr(api.engine, 'connect', lambda: nullcontext(connection))
+    connection.execute.return_value.first.return_value = (SimpleNamespace(**document), 'org')
+    monkeypatch.setattr(api, 'Session', lambda engine: nullcontext(connection))
     audit = Mock()
     monkeypatch.setattr(api, 'record_decision', audit)
 
