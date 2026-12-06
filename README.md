@@ -2,6 +2,12 @@
 
 The backend is an independent Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
 
+## API versions
+
+The current API is version 1, exposed under `/api/v1` (for example, `POST /api/v1/auth/login`, `GET /api/v1/documents`, and `GET /api/v1/health`). Swagger at `/docs` documents the versioned endpoints. Existing unversioned routes remain available for compatibility but are omitted from the OpenAPI schema. They have the same authentication and authorization rules as v1.
+
+Version-specific routes live in `src/eke_ops/api/v1/`. A future version can define its own router under `api/v2/` and be registered separately; no v2 API is available yet. Clients should use the versioned paths for new integrations.
+
 ## Run locally
 
 Create the database separately and make it accessible through `DATABASE_URL`. From this directory:

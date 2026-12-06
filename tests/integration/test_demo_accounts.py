@@ -14,7 +14,7 @@ from sqlalchemy import create_engine, text
 from eke_ops.api.app import app
 from eke_ops.core.config import settings
 from eke_ops.infrastructure.auth import accounts, demo, guard
-from eke_ops.api import app as api_module
+from eke_ops.api.v1 import routes as api_module
 from eke_ops.modules.identity import audit
 
 
@@ -43,26 +43,27 @@ def test_registration_login_and_revocation(client):
     email = f"test-{uuid4()}@example.com"
     password = "demo-password"
     try:
-        response = api.post("/auth/register", json={"email": email.upper(), "password": password, "display_name": "Test"})
+        response = api.post("/api/v1/auth/register", json={"email": email.upper(), "password": password, "display_name": "Test"})
         assert response.status_code == 201
         assert response.json()["email"] == email
-        assert api.post("/auth/register", json={"email": email, "password": password, "display_name": "Test"}).status_code == 409
-        assert api.post("/auth/login", json={"email": email, "password": "wrong-password"}).status_code == 401
-        assert api.post("/auth/login", json={"email": "unknown@example.com", "password": password}).status_code == 401
-        response = api.post("/auth/login", json={"email": email, "password": password})
+        assert api.post("/api/v1/auth/register", json={"email": email, "password": password, "display_name": "Test"}).status_code == 409
+        assert api.post("/api/v1/auth/login", json={"email": email, "password": "wrong-password"}).status_code == 401
+        assert api.post("/api/v1/auth/login", json={"email": "unknown@example.com", "password": password}).status_code == 401
+        response = api.post("/api/v1/auth/login", json={"email": email, "password": password})
         assert response.status_code == 200
         token = response.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
         claims = jwt.decode(token, settings.jwt_secret_key, algorithms=["HS256"])
         assert claims["sub"] == response.json()["user"]["id"]
+        assert api.get("/api/v1/auth/me", headers=headers).json()["email"] == email
         assert api.get("/auth/me", headers=headers).json()["email"] == email
-        assert api.get("/documents", headers={**headers, "X-Demo-User": "user-fin"}).status_code == 403
+        assert api.get("/api/v1/documents", headers={**headers, "X-Demo-User": "user-fin"}).status_code == 403
         with engine.connect() as connection:
             stored = connection.execute(text("SELECT password_hash FROM eke_dev.accounts WHERE email = :email"), {"email": email}).scalar_one()
             assert password not in stored
             assert connection.execute(text("SELECT count(*) FROM eke_dev.account_sessions WHERE token_hash = :token"), {"token": token}).scalar_one() == 0
-        assert api.post("/auth/logout", headers=headers).status_code == 204
-        assert api.get("/auth/me", headers=headers).status_code == 401
+        assert api.post("/api/v1/auth/logout", headers=headers).status_code == 204
+        assert api.get("/api/v1/auth/me", headers=headers).status_code == 401
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM eke_dev.accounts WHERE email = :email"), {"email": email})
@@ -71,23 +72,23 @@ def test_registration_login_and_revocation(client):
 def test_demo_auth_can_be_disabled(client, monkeypatch):
     api, _ = client
     monkeypatch.setattr(settings, "enable_demo_auth", False)
-    assert api.post("/auth/login", json={"email": "test@example.com", "password": "demo-password"}).status_code == 503
+    assert api.post("/api/v1/auth/login", json={"email": "test@example.com", "password": "demo-password"}).status_code == 503
 
 
 def test_guard_rejects_missing_expired_and_forged_tokens(client):
     api, _ = client
-    assert api.get("/documents").status_code == 401
-    assert api.get("/auth/me").status_code == 401
+    assert api.get("/api/v1/documents").status_code == 401
+    assert api.get("/api/v1/auth/me").status_code == 401
     now = datetime.now(timezone.utc)
     claims = {"sub": "someone", "jti": "session", "iat": now, "exp": now - timedelta(seconds=1)}
     expired = jwt.encode(claims, settings.jwt_secret_key, algorithm="HS256")
     claims["exp"] = now + timedelta(hours=1)
     forged = jwt.encode(claims, "wrong-key-that-is-at-least-32-bytes", algorithm="HS256")
     for token in (expired, forged, "invalid"):
-        assert api.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        assert api.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
     schema = api.get("/openapi.json").json()
-    assert "security" not in schema["paths"]["/auth/login"]["post"]
-    assert "security" in schema["paths"]["/documents"]["get"]
+    assert "security" not in schema["paths"]["/api/v1/auth/login"]["post"]
+    assert "security" in schema["paths"]["/api/v1/documents"]["get"]
 
 
 def test_document_identity_is_server_assigned(client):
@@ -96,7 +97,7 @@ def test_document_identity_is_server_assigned(client):
     email = f"test-{uid}@example.com"
     org, user, workspace, document = (f"{kind}-{uid}" for kind in ("org", "user", "workspace", "document"))
     try:
-        assert api.post("/auth/register", json={"email": email, "password": "demo-password", "display_name": "Test"}).status_code == 201
+        assert api.post("/api/v1/auth/register", json={"email": email, "password": "demo-password", "display_name": "Test"}).status_code == 201
         with engine.begin() as connection:
             connection.execute(text("INSERT INTO eke_dev.organizations(id, name) VALUES (:id, 'Test')"), {"id": org})
             connection.execute(text("INSERT INTO eke_dev.users(id, organization_id, name, role) VALUES (:id, :org, 'Test', 'Employee')"), {"id": user, "org": org})
@@ -105,11 +106,11 @@ def test_document_identity_is_server_assigned(client):
                 VALUES (:id, :org, :workspace, 'Test document', 1, :user, 'internal')"""),
                 {"id": document, "org": org, "workspace": workspace, "user": user})
             connection.execute(text("UPDATE eke_dev.accounts SET user_id = :user WHERE email = :email"), {"user": user, "email": email})
-        token = api.post("/auth/login", json={"email": email, "password": "demo-password"}).json()["access_token"]
-        response = api.get(f"/documents/{document}", headers={"Authorization": f"Bearer {token}", "X-Demo-User": "someone-else"})
+        token = api.post("/api/v1/auth/login", json={"email": email, "password": "demo-password"}).json()["access_token"]
+        response = api.get(f"/api/v1/documents/{document}", headers={"Authorization": f"Bearer {token}", "X-Demo-User": "someone-else"})
         assert response.status_code == 200
         assert response.json()["id"] == document
-        listing = api.get("/documents", headers={"Authorization": f"Bearer {token}"})
+        listing = api.get("/api/v1/documents", headers={"Authorization": f"Bearer {token}"})
         assert listing.status_code == 200
         assert [item["id"] for item in listing.json()] == [document]
         assert set(listing.json()[0]) == {"id", "title", "version", "classification"}
@@ -127,20 +128,20 @@ def test_demo_password_reset_is_one_time_and_revokes_sessions(client, caplog):
     api, engine = client
     email = f"reset-{uuid4()}@example.com"
     try:
-        assert api.post("/auth/register", json={"email": email, "password": "old-password", "display_name": "Test"}).status_code == 201
-        old_token = api.post("/auth/login", json={"email": email, "password": "old-password"}).json()["access_token"]
+        assert api.post("/api/v1/auth/register", json={"email": email, "password": "old-password", "display_name": "Test"}).status_code == 201
+        old_token = api.post("/api/v1/auth/login", json={"email": email, "password": "old-password"}).json()["access_token"]
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            unknown = api.post("/auth/forgot-password", json={"email": "unknown@example.com"})
-            known = api.post("/auth/forgot-password", json={"email": email})
+            unknown = api.post("/api/v1/auth/forgot-password", json={"email": "unknown@example.com"})
+            known = api.post("/api/v1/auth/forgot-password", json={"email": email})
         assert known.status_code == unknown.status_code == 202
         assert known.json() == unknown.json()
         link = next(record.message for record in caplog.records if "#reset-password=" in record.message)
         token = link.split("#reset-password=", 1)[1]
-        assert api.post("/auth/reset-password", json={"token": token, "password": "new-password"}).status_code == 200
-        assert api.post("/auth/reset-password", json={"token": token, "password": "other-password"}).status_code == 400
-        assert api.get("/auth/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
-        assert api.post("/auth/login", json={"email": email, "password": "old-password"}).status_code == 401
-        assert api.post("/auth/login", json={"email": email, "password": "new-password"}).status_code == 200
+        assert api.post("/api/v1/auth/reset-password", json={"token": token, "password": "new-password"}).status_code == 200
+        assert api.post("/api/v1/auth/reset-password", json={"token": token, "password": "other-password"}).status_code == 400
+        assert api.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
+        assert api.post("/api/v1/auth/login", json={"email": email, "password": "old-password"}).status_code == 401
+        assert api.post("/api/v1/auth/login", json={"email": email, "password": "new-password"}).status_code == 200
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM eke_dev.accounts WHERE email = :email"), {"email": email})
@@ -149,24 +150,24 @@ def test_demo_password_reset_is_one_time_and_revokes_sessions(client, caplog):
 def test_demo_reset_is_explicitly_disabled(client, monkeypatch):
     api, _ = client
     monkeypatch.setattr(settings, "enable_demo_password_reset", False)
-    assert api.post("/auth/forgot-password", json={"email": "test@example.com"}).status_code == 503
+    assert api.post("/api/v1/auth/forgot-password", json={"email": "test@example.com"}).status_code == 503
 
 
 def test_reset_link_expires_and_is_replaced_by_new_request(client, caplog):
     api, engine = client
     email = f"reset-{uuid4()}@example.com"
     try:
-        assert api.post("/auth/register", json={"email": email, "password": "old-password", "display_name": "Test"}).status_code == 201
+        assert api.post("/api/v1/auth/register", json={"email": email, "password": "old-password", "display_name": "Test"}).status_code == 201
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            api.post("/auth/forgot-password", json={"email": email})
-            api.post("/auth/forgot-password", json={"email": email})
+            api.post("/api/v1/auth/forgot-password", json={"email": email})
+            api.post("/api/v1/auth/forgot-password", json={"email": email})
         tokens = [record.message.split("#reset-password=", 1)[1] for record in caplog.records if "#reset-password=" in record.message]
         assert len(tokens) == 2
-        assert api.post("/auth/reset-password", json={"token": tokens[0], "password": "new-password"}).status_code == 400
+        assert api.post("/api/v1/auth/reset-password", json={"token": tokens[0], "password": "new-password"}).status_code == 400
         with engine.begin() as connection:
             connection.execute(text("UPDATE eke_dev.password_reset_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = :token"),
                                {"token": hashlib.sha256(tokens[1].encode()).hexdigest()})
-        assert api.post("/auth/reset-password", json={"token": tokens[1], "password": "new-password"}).status_code == 400
+        assert api.post("/api/v1/auth/reset-password", json={"token": tokens[1], "password": "new-password"}).status_code == 400
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM eke_dev.accounts WHERE email = :email"), {"email": email})
