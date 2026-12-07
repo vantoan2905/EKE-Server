@@ -2,6 +2,12 @@
 
 The backend is an independent Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
 
+## API versions
+
+The current API is version 1, exposed under `/api/v1` (for example, `POST /api/v1/auth/login`, `GET /api/v1/documents`, and `GET /api/v1/health`). Swagger at `/docs` documents the versioned endpoints. Existing unversioned routes remain available for compatibility but are omitted from the OpenAPI schema. They have the same authentication and authorization rules as v1.
+
+Version-specific routes live in `src/eke_ops/api/v1/`. A future version can define its own router under `api/v2/` and be registered separately; no v2 API is available yet. Clients should use the versioned paths for new integrations.
+
 ## Run locally
 
 Create the database separately and make it accessible through `DATABASE_URL`. From this directory:
@@ -44,3 +50,7 @@ The external PostgreSQL service and the container must be able to reach each oth
 For a frontend served from a different origin that calls this API directly, set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins, such as `https://frontend.example.com`. Leave it empty when requests are routed through a same-origin proxy. Restart the API after changing CORS settings.
 
 Demo authentication and the log-based password reset are for local development; the reset link is written to server logs and must not be enabled for production. No production identity provider is implemented yet.
+
+## Backend modules
+
+The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `user` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. API version routers compose module controllers. `chatbot` is a reserved module and exposes no endpoints yet.
