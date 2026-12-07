@@ -6,10 +6,12 @@ import hashlib
 import jwt
 from fastapi import HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import text
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from eke_ops.core.config import settings
 from eke_ops.infrastructure.db.session import engine
+from eke_ops.infrastructure.db.models import Account, AccountSession
 from eke_ops.modules.identity.dto import AuthenticatedAccount
 
 F = TypeVar("F", bound=Callable)
@@ -42,12 +44,14 @@ def authenticate(request: Request, credentials: HTTPAuthorizationCredentials | N
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail="invalid or expired token", headers={"WWW-Authenticate": "Bearer"}) from exc
     token_hash = hashlib.sha256(claims["jti"].encode()).hexdigest()
-    with engine.connect() as connection:
-        account = connection.execute(text("""SELECT a.id, a.email, a.display_name, a.user_id
-            FROM eke_dev.account_sessions s JOIN eke_dev.accounts a ON a.id = s.account_id
-            WHERE s.token_hash = :token_hash AND s.account_id = :account_id AND s.expires_at > now()"""),
-            {"token_hash": token_hash, "account_id": claims["sub"]}).mappings().first()
-    if account is None:
-        raise HTTPException(status_code=401, detail="invalid or expired token", headers={"WWW-Authenticate": "Bearer"})
-    request.state.account = AuthenticatedAccount.from_row(account)
+    with Session(engine) as session:
+        account = session.scalar(select(Account).join(
+            AccountSession, AccountSession.account_id == Account.id
+        ).where(AccountSession.token_hash == token_hash, AccountSession.account_id == claims["sub"],
+                AccountSession.expires_at > func.now()))
+        if account is None:
+            raise HTTPException(status_code=401, detail="invalid or expired token", headers={"WWW-Authenticate": "Bearer"})
+        request.state.account = AuthenticatedAccount(
+            id=account.id, email=account.email, display_name=account.display_name, user_id=account.user_id,
+        )
     request.state.token_hash = token_hash

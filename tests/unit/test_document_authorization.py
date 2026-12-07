@@ -1,10 +1,13 @@
 from contextlib import nullcontext
 from unittest.mock import Mock
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
-from eke_ops.api import app as api
+from eke_ops.modules.knowledge import controller as api, service
+from eke_ops.modules.knowledge import repository
+from eke_ops.api.app import app
 from eke_ops.modules.identity.policy import Principal
 
 
@@ -13,10 +16,10 @@ def test_document_read_denied_before_fetching_chunks(monkeypatch):
     document = {'id': 'd', 'title': 'Test', 'version': 1, 'organization_id': 'org', 'workspace_organization_id': 'org',
                 'classification': 'confidential', 'departments': ['finance'], 'projects': ['p']}
     connection = Mock()
-    connection.execute.return_value.mappings.return_value.first.return_value = document
-    monkeypatch.setattr(api.engine, 'connect', lambda: nullcontext(connection))
+    connection.execute.return_value.first.return_value = (SimpleNamespace(**document), 'org')
+    monkeypatch.setattr(service, 'Session', lambda engine: nullcontext(connection))
     audit = Mock()
-    monkeypatch.setattr(api, 'record_decision', audit)
+    monkeypatch.setattr(service, 'record_decision', audit)
 
     with pytest.raises(HTTPException) as error:
         api.read_document('d', principal)
@@ -26,9 +29,9 @@ def test_document_read_denied_before_fetching_chunks(monkeypatch):
 
 
 def test_openapi_exposes_document_routes():
-    paths = api.app.openapi()['paths']
-    assert '/documents' in paths
-    assert '/documents/{document_id}' in paths
+    paths = app.openapi()['paths']
+    assert '/api/v1/documents' in paths
+    assert '/api/v1/documents/{document_id}' in paths
 
 
 def test_document_response_contract_omits_authorization_fields():
@@ -36,7 +39,18 @@ def test_document_response_contract_omits_authorization_fields():
 
     principal = Principal('u', 'org', 'Employee', frozenset(), frozenset())
     document = DocumentAccess('d', 'Title', 1, 'internal', 'org', 'org', (), ())
-    summary = api.document_summary(principal, document)
+    summary = service.document_summary(principal, document)
     assert summary.model_dump() == {'id': 'd', 'title': 'Title', 'version': 1, 'classification': 'internal'}
-    schema = api.app.openapi()
+    schema = app.openapi()
     assert 'DocumentResponse' in schema['components']['schemas']
+
+
+def test_versioned_openapi_keeps_public_and_private_routes():
+    paths = app.openapi()['paths']
+    assert '/api/v1/health' in paths
+    assert '/api/v1/auth/login' in paths
+    assert 'security' not in paths['/api/v1/auth/login']['post']
+    assert 'security' not in paths['/api/v1/health']['get']
+    assert 'security' in paths['/api/v1/documents']['get']
+    assert '/documents' not in paths
+    assert '/auth/login' not in paths

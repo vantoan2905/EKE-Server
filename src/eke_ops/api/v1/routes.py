@@ -1,0 +1,26 @@
+"""Compose version 1 module controllers."""
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import literal, select
+from sqlalchemy.exc import SQLAlchemyError
+
+from eke_ops.api.dto import HealthResponse
+from eke_ops.infrastructure.auth.guard import public
+from eke_ops.infrastructure.db.session import engine
+from eke_ops.modules.authentication.controller import router as authentication_router
+from eke_ops.modules.knowledge.controller import router as knowledge_router
+
+router = APIRouter()
+router.include_router(authentication_router)
+router.include_router(knowledge_router)
+
+
+@router.get("/health", tags=["System"], summary="Check API and database health",
+            response_model=HealthResponse, responses={503: {"description": "PostgreSQL is unavailable"}})
+@public
+def health() -> HealthResponse:
+    try:
+        with engine.connect() as connection:
+            connection.execute(select(literal(1)))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="database unavailable") from exc
+    return HealthResponse(status="ok", database="ok")
