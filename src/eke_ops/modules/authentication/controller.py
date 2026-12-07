@@ -39,33 +39,56 @@ def require_reset() -> None:
 @router.post("/forgot-password", status_code=202, dependencies=[Depends(require_reset)], response_model=MessageResponse)
 @public
 def forgot_password(body: ForgotPassword) -> MessageResponse:
+    """Request a demo password-reset link for an email address.
+
+    The response is identical whether or not the account exists. When enabled,
+    a link for an existing account is written to the API logs, not emailed.
+    Requesting another link replaces the previous one.
+    """
     return _call(service.forgot_password, body)
 
 
 @router.post("/reset-password", dependencies=[Depends(require_reset)], response_model=MessageResponse)
 @public
 def reset_password(body: ResetPassword) -> MessageResponse:
+    """Change a password using a valid, unexpired, single-use reset token.
+
+    A successful reset invalidates the account's existing sessions. Invalid,
+    expired, or already-used tokens receive a 400 response.
+    """
     return _call(service.reset_password, body)
 
 
 @router.post("/register", status_code=201, dependencies=[Depends(require_demo)], response_model=AccountResponse)
 @public
 def register(body: Registration) -> AccountResponse:
+    """Create a local demo account and return its public profile.
+
+    Email addresses are normalized; an existing email returns 409. Registration
+    does not assign a document identity or grant access to documents.
+    """
     return _call(service.register, body)
 
 
 @router.post("/login", dependencies=[Depends(require_demo)], response_model=LoginResponse)
 @public
 def login(body: Credentials) -> LoginResponse:
+    """Authenticate a demo account and issue an eight-hour bearer token.
+
+    Invalid credentials return 401. Send the token in the Authorization header
+    to call protected endpoints.
+    """
     return _call(service.login, body)
 
 
 @router.get("/me", dependencies=[Depends(require_demo)], response_model=AccountResponse)
 def me(request: Request) -> AccountResponse:
+    """Return the profile belonging to the current authenticated session."""
     account = request.state.account
     return AccountResponse(id=account.id, email=account.email, display_name=account.display_name)
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_demo)])
 def logout(request: Request) -> None:
+    """Revoke the current bearer-token session and return 204 without a body."""
     service.logout(request.state.token_hash)

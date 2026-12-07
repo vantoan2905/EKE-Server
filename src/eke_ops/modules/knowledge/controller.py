@@ -14,6 +14,11 @@ PrincipalDep = Annotated[Principal, Depends(get_demo_principal)]
 
 @router.get("/documents", summary="List documents accessible to the demo user", response_model=list[DocumentSummary])
 def list_documents(principal: PrincipalDep) -> list[DocumentSummary]:
+    """List document metadata accessible to the authenticated document identity.
+
+    Results are filtered by organization, workspace, classification,
+    department and project. Document text is not included in the listing.
+    """
     try:
         return service.list_documents(principal)
     except AuthorizationDenied as exc:
@@ -22,6 +27,11 @@ def list_documents(principal: PrincipalDep) -> list[DocumentSummary]:
 
 @router.get("/documents/{document_id}", summary="Read an authorized document", response_model=DocumentResponse)
 def read_document(document_id: str, principal: PrincipalDep) -> DocumentResponse:
+    """Return a document and its text chunks when the identity is authorized.
+
+    A missing or inaccessible document returns the same 404 response. Access
+    is checked before its text chunks are retrieved, and decisions are audited.
+    """
     try:
         return service.read_document(document_id, principal)
     except service.DocumentNotFound as exc:

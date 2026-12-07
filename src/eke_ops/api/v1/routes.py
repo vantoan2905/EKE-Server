@@ -18,6 +18,11 @@ router.include_router(knowledge_router)
             response_model=HealthResponse, responses={503: {"description": "PostgreSQL is unavailable"}})
 @public
 def health() -> HealthResponse:
+    """Check whether the API can execute a query against PostgreSQL.
+
+    Returns 503 when the database cannot be reached or the query fails.
+    This public endpoint does not validate application data or migrations.
+    """
     try:
         with engine.connect() as connection:
             connection.execute(select(literal(1)))
