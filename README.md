@@ -9,6 +9,48 @@ HTTP controllers translate requests and application errors. The service classes 
 through their constructors. The API connects them to SQLAlchemy, LangGraph and
 the OCR SDK in `src/eke_ops/api/dependencies.py`.
 
+Solid arrows show calls across the three layers. The dotted arrow shows where
+FastAPI gets the configured services.
+
+```mermaid
+flowchart TB
+    subgraph http["HTTP layer"]
+        router["api/v1/router.py"] --> controllers["Feature controllers"]
+        wiring["api/dependencies.py"] -. supplies services .-> controllers
+    end
+    subgraph application["Application layer"]
+        auth["AuthenticationService"]
+        identity["IdentityService"]
+        documents["DocumentService"]
+        chat["ChatService"]
+        ocr["ImageRecognitionService"]
+    end
+    subgraph adapters["Persistence and execution adapters"]
+        repositories["Account, user and document repositories"]
+        audit["identity/audit.py"]
+        graph["agents/rag.py · LangGraph"]
+        search["PostgresKeywordRetriever"]
+        sdk["ocr/sdk.py"]
+    end
+    controllers --> auth
+    controllers -->|resolve document identity| identity
+    controllers --> documents
+    controllers --> chat
+    controllers --> ocr
+    auth --> repositories
+    identity --> repositories
+    documents --> repositories
+    documents --> audit
+    chat --> audit
+    chat --> graph
+    graph --> search
+    ocr --> sdk
+    repositories --> db[("PostgreSQL · EKE-Infra")]
+    audit --> db
+    search --> db
+    sdk --> engine["EKE-Skd · Tesseract"]
+```
+
 For example, `DocumentService` opens a scoped `DocumentReader`, checks the shared
 identity policy before reading chunks and records the decision through an injected
 audit function. A unit test can supply an in-memory reader and capture audit calls.
