@@ -10,6 +10,8 @@ Version-specific routes live in `src/eke_ops/api/v1/`. A future version can defi
 
 ## Run locally
 
+All backend and future agent environment settings belong in the single `EKE-Server/.env` file. The application resolves that file from the backend project root regardless of the working directory; environment variables still take precedence.
+
 Create the database separately and make it accessible through `DATABASE_URL`. The `EKE-Skd` and `EKE-Lib-local` sibling checkouts are required for dependency installation. Install Tesseract and the desired language data on the host, then from this directory:
 
 ```bash
