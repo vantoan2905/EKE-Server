@@ -1,6 +1,6 @@
 # Agent scaffold
 
-This directory reserves the requested boundaries for the agent, managed context, tools, middleware, channels, schedules, sandbox, identity, memory and evaluations. The example skill, channel, schedule and evaluation task are placeholders. No agent, MCP server, scheduled job or evaluation is implemented.
+This directory reserves the requested boundaries for the agent, managed context, tools, middleware, channels, schedules, sandbox, identity, memory and evaluations. The example skill, channel, schedule and evaluation task are placeholders. The RAG graph in `rag.py` retrieves authorized evidence and either returns extractive text or abstains. No autonomous agent, MCP server, scheduled job or evaluation is implemented.
 
 Agent dependencies belong in the backend project unless the agent becomes an independently released package. Agent settings and secrets belong in the shared `EKE-Server/.env` file. The root `.env.example` documents non-secret configuration; the local `.env` is ignored by Git.
 

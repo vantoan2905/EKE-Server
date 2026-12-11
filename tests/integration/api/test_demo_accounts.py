@@ -196,3 +196,62 @@ def test_authenticated_account_can_submit_image_to_ocr(client, monkeypatch):
     finally:
         with engine.begin() as connection:
             connection.execute(text('DELETE FROM eke_dev.accounts WHERE email = :email'), {'email': email})
+
+
+def test_rag_only_uses_authorized_evidence(client, monkeypatch):
+    from eke_ops.modules.retrieval.adapters import postgres
+
+    api, engine = client
+    monkeypatch.setattr(postgres, 'engine', engine)
+    uid = str(uuid4())
+    email = f'rag-{uid}@example.com'
+    org, other, user, workspace, other_workspace = (f'{kind}-{uid}' for kind in ('org', 'other', 'user', 'workspace', 'other-workspace'))
+    docs = {kind: f'{kind}-{uid}' for kind in ('allowed', 'finance', 'secret', 'wrong-project', 'wrong-workspace', 'other-tenant')}
+    chunks = {kind: f'chunk-{doc}' for kind, doc in docs.items()}
+    try:
+        assert api.post('/api/v1/auth/register', json={'email': email, 'password': 'demo-password', 'display_name': 'RAG'}).status_code == 201
+        with engine.begin() as connection:
+            connection.execute(text('INSERT INTO eke_dev.organizations(id, name) VALUES (:id, :name)'), [{'id': org, 'name': 'Main'}, {'id': other, 'name': 'Other'}])
+            connection.execute(text("INSERT INTO eke_dev.users(id, organization_id, name, role, departments, projects) VALUES (:id, :org, 'User', 'Employee', ARRAY['engineering'], ARRAY['atlas'])"), {'id': user, 'org': org})
+            connection.execute(text('INSERT INTO eke_dev.workspaces(id, organization_id, name) VALUES (:id, :org, :name)'), [{'id': workspace, 'org': org, 'name': 'Main'}, {'id': other_workspace, 'org': other, 'name': 'Other'}])
+            for kind, doc in docs.items():
+                document_org = other if kind == 'other-tenant' else org
+                doc_workspace = other_workspace if kind in ('wrong-workspace', 'other-tenant') else workspace
+                department = ['finance'] if kind == 'finance' else ['engineering']
+                classification = 'secret' if kind == 'secret' else 'confidential'
+                connection.execute(text('''INSERT INTO eke_dev.documents(id, organization_id, workspace_id, title, version, owner_user_id, classification, departments, projects)
+                    VALUES (:id, :org, :workspace, :title, 1, :user, :classification, :departments, :projects)'''),
+                    {'id': doc, 'org': document_org, 'workspace': doc_workspace, 'title': kind, 'user': user,
+                     'classification': classification, 'departments': department, 'projects': ['other'] if kind == 'wrong-project' else ['atlas']})
+                connection.execute(text('INSERT INTO eke_dev.document_chunks(id, document_id, text) VALUES (:id, :doc, :text)'),
+                                   {'id': chunks[kind], 'doc': doc, 'text': f'atlas {kind} sensitive evidence'})
+            connection.execute(text('UPDATE eke_dev.accounts SET user_id = :user WHERE email = :email'), {'user': user, 'email': email})
+        token = api.post('/api/v1/auth/login', json={'email': email, 'password': 'demo-password'}).json()['access_token']
+        headers = {'Authorization': f'Bearer {token}'}
+        response = api.post('/api/v1/chat/ask', headers=headers, json={'question': 'atlas'})
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload['answer_mode'] == 'extractive'
+        assert [item['chunk_id'] for item in payload['citations']] == [chunks['allowed']]
+        assert 'allowed' in payload['answer']
+        assert all(kind not in payload['answer'] for kind in ('finance', 'secret', 'wrong-project', 'wrong-workspace', 'other-tenant'))
+        assert api.post('/api/v1/chat/ask', json={'question': 'atlas'}).status_code == 401
+        empty = api.post('/api/v1/chat/ask', headers=headers, json={'question': 'nonexistentword'})
+        assert empty.status_code == 200 and empty.json()['citations'] == []
+        assert 'enough authorized evidence' in empty.json()['answer']
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE eke_dev.users SET role = 'Unknown' WHERE id = :id"), {'id': user})
+        denied = api.post('/api/v1/chat/ask', headers=headers, json={'question': 'atlas'})
+        assert denied.status_code == 403
+        with engine.connect() as connection:
+            reason = connection.execute(text("SELECT reason FROM eke_dev.audit_events WHERE user_id = :id AND resource_type = 'search' AND allowed = false ORDER BY id DESC LIMIT 1"), {'id': user}).scalar_one()
+            assert reason == 'role_denied'
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text('DELETE FROM eke_dev.audit_events WHERE user_id = :user'), {'user': user})
+            connection.execute(text('DELETE FROM eke_dev.accounts WHERE email = :email'), {'email': email})
+            connection.execute(text('DELETE FROM eke_dev.document_chunks WHERE id = ANY(:ids)'), {'ids': list(chunks.values())})
+            connection.execute(text('DELETE FROM eke_dev.documents WHERE id = ANY(:ids)'), {'ids': list(docs.values())})
+            connection.execute(text('DELETE FROM eke_dev.workspaces WHERE id = ANY(:ids)'), {'ids': [workspace, other_workspace]})
+            connection.execute(text('DELETE FROM eke_dev.users WHERE id = :id'), {'id': user})
+            connection.execute(text('DELETE FROM eke_dev.organizations WHERE id = ANY(:ids)'), {'ids': [org, other]})

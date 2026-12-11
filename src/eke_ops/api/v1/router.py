@@ -9,11 +9,13 @@ from eke_ops.infrastructure.database.session import engine
 from eke_ops.modules.authentication.controller import router as authentication_router
 from eke_ops.modules.knowledge.controller import router as knowledge_router
 from eke_ops.modules.ocr.controller import router as ocr_router
+from eke_ops.modules.chatbot.controller import router as chatbot_router
 
 router = APIRouter()
 router.include_router(authentication_router)
 router.include_router(knowledge_router)
 router.include_router(ocr_router)
+router.include_router(chatbot_router)
 
 
 @router.get("/health", tags=["System"], summary="Check API and database health",

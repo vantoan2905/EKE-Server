@@ -60,3 +60,11 @@ The backend is a modular monolith. Active features live under `src/eke_ops/modul
 ## Image OCR
 
 Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. PDF OCR is not implemented. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd` and `EKE-Lib-local` are local dependencies.
+
+## Authorized RAG and LangGraph
+
+`POST /api/v1/chat/ask` accepts `{"question": "...", "top_k": 5}` and requires a bearer token linked to a server-assigned document identity. PostgreSQL keyword retrieval applies the existing role, organization, workspace, classification, department and project policy before selecting chunk text. The response contains an answer, citations and `answer_mode`. No matching authorized evidence produces an explicit abstention. Search audit events contain no question or document text.
+
+The LangGraph workflow in `modules/agents/rag.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
+
+For a different deployment, `build_rag_graph` accepts a trusted LangChain `Runnable` as its generator; `chat_model_generator(model)` adapts a configured LangChain chat model. The repository does not configure a model or make external model calls by default. Model-generated answers can still be incorrect or susceptible to instructions in source documents; validate claims and citations independently. Sending evidence to a provider or enabling tracing can transmit document contents, so configure those integrations only for authorized destinations.
