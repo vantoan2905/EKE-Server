@@ -1,0 +1,7 @@
+# Agent scaffold
+
+This directory reserves the requested boundaries for the agent, managed context, tools, middleware, channels, schedules, sandbox, identity, memory and evaluations. The example skill, channel, schedule and evaluation task are placeholders. No agent, MCP server, scheduled job or evaluation is implemented.
+
+Agent dependencies belong in the backend project unless the agent becomes an independently released package. `.env.example` documents where future settings belong. Copy it to `.env` for local configuration; `.env` is ignored by Git and must not contain committed secrets.
+
+`EKE-Server/evals/agents/harbor-job.json` is an empty placeholder, not a validated Harbor job configuration. Complete the job definition and replace the example task before attempting to run evaluations.

@@ -1,6 +1,0 @@
-[project]
-name = "eke-ops-agent"
-version = "0.0.0"
-description = "Reserved agent scaffold"
-requires-python = ">=3.12"
-dependencies = []
