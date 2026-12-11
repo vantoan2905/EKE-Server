@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    ocr_language: str = "eng"
     database_url: str
     enable_demo_auth: bool = False
     jwt_secret_key: str = ""

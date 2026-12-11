@@ -1,6 +1,6 @@
 # EKE Ops backend
 
-The backend is an independent Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
+The backend is a Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication, document authorization and local image OCR through EKE-Skd.
 
 ## API versions
 
@@ -10,7 +10,7 @@ Version-specific routes live in `src/eke_ops/api/v1/`. A future version can defi
 
 ## Run locally
 
-Create the database separately and make it accessible through `DATABASE_URL`. From this directory:
+Create the database separately and make it accessible through `DATABASE_URL`. The `EKE-Skd` and `EKE-Lib-local` sibling checkouts are required for dependency installation. Install Tesseract and the desired language data on the host, then from this directory:
 
 ```bash
 cp .env.example .env
@@ -33,10 +33,10 @@ Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-Infra) serv
 
 ## Build and run independently
 
-Build the image from this directory:
+Build the image from the EKE-Ops workspace root (the OCR SDK and local library are included as sibling build inputs):
 
 ```bash
-docker build -t eke-ops-api .
+docker build -f EKE-Server/Dockerfile -t eke-ops-api .
 ```
 
 Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations using EKE-Infra before starting or updating the API:
@@ -54,3 +54,7 @@ Demo authentication and the log-based password reset are for local development; 
 ## Backend modules
 
 The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `user` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. API version routers compose module controllers. `chatbot` is a reserved module and exposes no endpoints yet.
+
+## Image OCR
+
+Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. PDF OCR is not implemented. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd` and `EKE-Lib-local` are local dependencies.

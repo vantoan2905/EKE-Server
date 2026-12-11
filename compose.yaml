@@ -1,7 +1,10 @@
 services:
   api:
-    build: .
+    build:
+      context: ..
+      dockerfile: EKE-Server/Dockerfile
     environment:
+      OCR_LANGUAGE: ${OCR_LANGUAGE:-eng}
       DATABASE_URL: ${COMPOSE_DATABASE_URL:?Set COMPOSE_DATABASE_URL in backend/.env}
       ENABLE_DEMO_AUTH: ${ENABLE_DEMO_AUTH:-false}
       ENABLE_DEMO_PASSWORD_RESET: ${ENABLE_DEMO_PASSWORD_RESET:-false}

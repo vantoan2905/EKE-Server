@@ -175,3 +175,24 @@ def test_reset_link_expires_and_is_replaced_by_new_request(client, caplog):
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM eke_dev.accounts WHERE email = :email"), {"email": email})
+
+
+def test_authenticated_account_can_submit_image_to_ocr(client, monkeypatch):
+    from eke_ops.modules.ocr import service as ocr_service
+
+    api, engine = client
+    email = f'ocr-{uuid4()}@example.com'
+    image = b'\x89PNG\r\n\x1a\nimage'
+    monkeypatch.setattr(ocr_service, 'recognize', lambda path: {
+        'text': 'recognized', 'provider': 'test', 'regions': [], 'metadata': {},
+    })
+    try:
+        assert api.post('/api/v1/auth/register', json={'email': email, 'password': 'demo-password', 'display_name': 'OCR'}).status_code == 201
+        token = api.post('/api/v1/auth/login', json={'email': email, 'password': 'demo-password'}).json()['access_token']
+        result = api.post('/api/v1/ocr/recognize', headers={'Authorization': f'Bearer {token}'},
+                          files={'file': ('scan.png', image, 'image/png')})
+        assert result.status_code == 200
+        assert result.json()['text'] == 'recognized'
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text('DELETE FROM eke_dev.accounts WHERE email = :email'), {'email': email})
