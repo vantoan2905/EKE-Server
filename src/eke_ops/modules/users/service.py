@@ -2,7 +2,7 @@
 from eke_ops.core.config import settings
 from eke_ops.modules.identity.dto import AuthenticatedAccount
 from eke_ops.modules.identity.policy import Principal
-from eke_ops.modules.user import repository
+from eke_ops.modules.users import repository
 
 
 class IdentityError(Exception):

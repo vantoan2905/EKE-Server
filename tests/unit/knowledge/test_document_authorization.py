@@ -1,6 +1,5 @@
 from contextlib import nullcontext
 from unittest.mock import Mock
-from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -15,16 +14,18 @@ def test_document_read_denied_before_fetching_chunks(monkeypatch):
     principal = Principal('u', 'org', 'Employee', frozenset({'engineering'}), frozenset({'p'}))
     document = {'id': 'd', 'title': 'Test', 'version': 1, 'organization_id': 'org', 'workspace_organization_id': 'org',
                 'classification': 'confidential', 'departments': ['finance'], 'projects': ['p']}
-    connection = Mock()
-    connection.execute.return_value.first.return_value = (SimpleNamespace(**document), 'org')
-    monkeypatch.setattr(service, 'Session', lambda engine: nullcontext(connection))
+    repo = Mock()
+    from eke_ops.modules.knowledge.dto import DocumentAccess
+    repo.get.return_value = DocumentAccess.from_row(document)
+    monkeypatch.setattr(repository, 'open_repository', lambda: nullcontext(repo))
     audit = Mock()
     monkeypatch.setattr(service, 'record_decision', audit)
 
     with pytest.raises(HTTPException) as error:
         api.read_document('d', principal)
     assert error.value.status_code == 404
-    assert connection.execute.call_count == 1
+    repo.get.assert_called_once_with('d')
+    repo.chunks.assert_not_called()
     audit.assert_called_once_with(principal, 'document:read', 'document', 'd', False, 'department_denied')
 
 

@@ -5,7 +5,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 
-from eke_ops.api.v1.routes import router as v1_router
+from eke_ops.api.v1.router import router as v1_router
 from eke_ops.core.config import settings
 from eke_ops.infrastructure.auth.guard import authenticate, public
 

@@ -3,8 +3,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from eke_ops.api.dto import DocumentResponse, DocumentSummary
-from eke_ops.modules.user.controller import get_demo_principal
+from eke_ops.modules.knowledge.dto import DocumentResponse, DocumentSummary
+from eke_ops.modules.users.controller import get_demo_principal
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal
 from eke_ops.modules.knowledge import service
 

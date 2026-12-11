@@ -12,4 +12,4 @@ COPY EKE-Lib-local/pyproject.toml EKE-Lib-local/README.md /workspace/EKE-Lib-loc
 COPY EKE-Lib-local/src /workspace/EKE-Lib-local/src
 RUN uv sync --locked --no-dev
 EXPOSE 8000
-CMD ["uvicorn", "eke_ops.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "eke_ops.main:app", "--host", "0.0.0.0", "--port", "8000"]

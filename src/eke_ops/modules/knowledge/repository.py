@@ -1,9 +1,12 @@
 """ORM persistence for document metadata and chunks."""
+from contextlib import contextmanager
+from collections.abc import Iterator
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from eke_ops.infrastructure.db.models import Document, DocumentChunkRow, Workspace
-from eke_ops.infrastructure.db.session import engine
+from eke_ops.infrastructure.database.models import Document, DocumentChunkRow, Workspace
+from eke_ops.infrastructure.database.session import engine
 from eke_ops.modules.knowledge.dto import DocumentAccess
 
 
@@ -37,3 +40,10 @@ class DocumentRepository:
             DocumentChunkRow.document_id == document_id
         ).order_by(DocumentChunkRow.id))
         return [(row.id, row.text) for row in rows]
+
+
+@contextmanager
+def open_repository() -> Iterator[DocumentRepository]:
+    """Keep metadata and chunk reads in one database session."""
+    with Session(engine) as session:
+        yield DocumentRepository(session)

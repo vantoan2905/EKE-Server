@@ -10,8 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from eke_ops.core.config import settings
-from eke_ops.infrastructure.db.session import engine
-from eke_ops.infrastructure.db.models import Account, AccountSession
+from eke_ops.infrastructure.database.session import engine
+from eke_ops.infrastructure.database.models import Account, AccountSession
 from eke_ops.modules.identity.dto import AuthenticatedAccount
 
 F = TypeVar("F", bound=Callable)

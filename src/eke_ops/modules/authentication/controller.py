@@ -1,7 +1,7 @@
 """HTTP controller for demo authentication."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from eke_ops.api.dto import AccountResponse, Credentials, ForgotPassword, LoginResponse, MessageResponse, Registration, ResetPassword
+from eke_ops.modules.authentication.dto import AccountResponse, Credentials, ForgotPassword, LoginResponse, MessageResponse, Registration, ResetPassword
 from eke_ops.infrastructure.auth.guard import public
 from eke_ops.modules.authentication import service
 

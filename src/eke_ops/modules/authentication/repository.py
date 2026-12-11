@@ -5,9 +5,10 @@ from dataclasses import asdict, dataclass
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
-from eke_ops.infrastructure.db.models import Account, AccountSession, PasswordResetToken
-from eke_ops.infrastructure.db.session import engine
+from eke_ops.infrastructure.database.models import Account, AccountSession, PasswordResetToken
+from eke_ops.infrastructure.database.session import engine
 
 
 @dataclass(frozen=True)
@@ -26,9 +27,16 @@ class StoredAccount:
     password_hash: str
 
 
+class DuplicateAccountError(Exception):
+    """An account violates a database uniqueness constraint."""
+
+
 def create_account(account: NewAccount) -> None:
-    with Session(engine) as session, session.begin():
-        session.add(Account(**asdict(account)))
+    try:
+        with Session(engine) as session, session.begin():
+            session.add(Account(**asdict(account)))
+    except IntegrityError as exc:
+        raise DuplicateAccountError() from exc
 
 
 def get_account(email: str) -> StoredAccount | None:

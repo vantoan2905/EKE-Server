@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from eke_ops.api.dto import HealthResponse
 from eke_ops.infrastructure.auth.guard import public
-from eke_ops.infrastructure.db.session import engine
+from eke_ops.infrastructure.database.session import engine
 from eke_ops.modules.authentication.controller import router as authentication_router
 from eke_ops.modules.knowledge.controller import router as knowledge_router
 from eke_ops.modules.ocr.controller import router as ocr_router

@@ -15,9 +15,9 @@ from eke_ops.api.app import app
 from eke_ops.core.config import settings
 from eke_ops.infrastructure.auth import guard
 from eke_ops.modules.authentication import repository as accounts
-from eke_ops.modules.user import repository as demo
+from eke_ops.modules.users import repository as demo
 from eke_ops.modules.knowledge import repository as knowledge_repository
-from eke_ops.api.v1 import routes as api_module
+from eke_ops.api.v1 import router as api_module
 from eke_ops.modules.identity import audit
 
 

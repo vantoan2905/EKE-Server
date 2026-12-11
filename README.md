@@ -16,7 +16,7 @@ Create the database separately and make it accessible through `DATABASE_URL`. Th
 cp .env.example .env
 # Edit DATABASE_URL and JWT_SECRET_KEY for your environment.
 uv sync
-uv run uvicorn eke_ops.api.app:app --host 127.0.0.1 --port 8000
+uv run uvicorn eke_ops.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
@@ -53,7 +53,7 @@ Demo authentication and the log-based password reset are for local development; 
 
 ## Backend modules
 
-The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `user` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. API version routers compose module controllers. `chatbot` is a reserved module and exposes no endpoints yet.
+The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `users` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. Agent evaluation placeholders live under `evals/agents/`. API version routers compose module controllers. `chatbot` is a reserved module and exposes no endpoints yet.
 
 ## Image OCR
 

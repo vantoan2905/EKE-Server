@@ -1,6 +1,7 @@
 """Typed data exchanged between document access and authorization layers."""
 from dataclasses import dataclass
 from typing import Any, Mapping
+from pydantic import BaseModel
 
 
 @dataclass(frozen=True)
@@ -24,10 +25,17 @@ class DocumentAccess:
         )
 
 
-@dataclass(frozen=True)
-class DocumentScope:
-    organization_id: str
-    workspace_organization_id: str
-    classification: str = "internal"
-    departments: tuple[str, ...] = ()
-    projects: tuple[str, ...] = ()
+class DocumentSummary(BaseModel):
+    id: str
+    title: str
+    version: int
+    classification: str
+
+
+class DocumentChunk(BaseModel):
+    id: str
+    text: str
+
+
+class DocumentResponse(DocumentSummary):
+    chunks: list[DocumentChunk]

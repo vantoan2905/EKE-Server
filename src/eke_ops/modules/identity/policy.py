@@ -2,11 +2,18 @@
 
 from dataclasses import dataclass
 from functools import wraps
-from typing import Mapping, Any, Callable, Concatenate, ParamSpec, TypeVar
+from typing import Mapping, Any, Callable, Concatenate, ParamSpec, Protocol, TypeVar
 
-from eke_ops.modules.knowledge.dto import DocumentAccess, DocumentScope
+class AccessResource(Protocol):
+    """Attributes needed to enforce document access policies."""
+    organization_id: str
+    workspace_organization_id: str
+    classification: str
+    departments: tuple[str, ...]
+    projects: tuple[str, ...]
 
-Resource = DocumentAccess | DocumentScope | Mapping[str, Any]
+
+Resource = AccessResource | Mapping[str, Any]
 
 
 def _value(resource: Resource, key: str) -> Any:
