@@ -1,14 +1,19 @@
 """HTTP dependency for resolving authenticated document identities."""
-from fastapi import HTTPException, Request
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request
 
 from eke_ops.modules.identity.policy import Principal
-from eke_ops.modules.users import service
+from eke_ops.api.dependencies import get_identity_service
+from eke_ops.modules.users.service import IdentityService, IdentityError
+
+ServiceDep = Annotated[IdentityService, Depends(get_identity_service)]
 
 
-def get_demo_principal(request: Request) -> Principal:
+def get_demo_principal(request: Request, service: ServiceDep) -> Principal:
     try:
         return service.resolve_principal(request.state.account)
-    except service.IdentityError as exc:
+    except IdentityError as exc:
         errors = {
             "not_configured": (503, "authentication is not configured"),
             "unlinked": (403, "account has no document identity"),

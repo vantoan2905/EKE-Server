@@ -1,21 +1,24 @@
-"""Application service for the authorized RAG workflow."""
-from eke_ops.modules.agents.rag import build_rag_graph
-from eke_ops.modules.chatbot.dto import AskRequest, AskResponse, Citation
-from eke_ops.modules.identity.audit import record_decision
+"""Authorize and audit questions answered by the configured workflow."""
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from eke_ops.modules.chatbot.dto import AskRequest, AskResponse
 from eke_ops.modules.identity.dto import DocumentScope
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal, check_authorization
-from eke_ops.modules.retrieval.adapters.postgres import PostgresKeywordRetriever
-
-_graph = build_rag_graph(PostgresKeywordRetriever())
+from eke_ops.modules.identity.ports import AuditDecision
 
 
-def ask(principal: Principal, request: AskRequest) -> AskResponse:
-    scope = DocumentScope(principal.organization_id, principal.organization_id)
-    allowed, reason = check_authorization(principal, "document:read", scope)
-    if not allowed:
-        record_decision(principal, "document:read", "search", None, False, reason)
-        raise AuthorizationDenied(reason)
-    result = _graph.invoke({"principal": principal, "question": request.question, "top_k": request.top_k})
-    citations = [Citation(**doc.metadata) for doc in result["documents"]]
-    record_decision(principal, "document:read", "search", None, True, "filtered")
-    return AskResponse(answer=result["answer"], citations=citations, answer_mode="extractive")
+@dataclass(frozen=True)
+class ChatService:
+    answer: Callable[[Principal, AskRequest], AskResponse]
+    audit: AuditDecision
+
+    def ask(self, principal: Principal, request: AskRequest) -> AskResponse:
+        scope = DocumentScope(principal.organization_id, principal.organization_id)
+        allowed, reason = check_authorization(principal, "document:read", scope)
+        if not allowed:
+            self.audit(principal, "document:read", "search", None, False, reason)
+            raise AuthorizationDenied(reason)
+        response = self.answer(principal, request)
+        self.audit(principal, "document:read", "search", None, True, "filtered")
+        return response
