@@ -1,16 +1,24 @@
 # EKE Ops backend
 
-The backend is an independent Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication and document authorization. The OCR UI is not connected to an OCR service yet.
+The backend is a Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication, document authorization and local image OCR through EKE-Skd.
+
+## API versions
+
+The current API is version 1, exposed under `/api/v1` (for example, `POST /api/v1/auth/login`, `GET /api/v1/documents`, and `GET /api/v1/health`). Swagger at `/docs` documents the versioned endpoints. Existing unversioned routes remain available for compatibility but are omitted from the OpenAPI schema. They have the same authentication and authorization rules as v1.
+
+Version-specific routes live in `src/eke_ops/api/v1/`. A future version can define its own router under `api/v2/` and be registered separately; no v2 API is available yet. Clients should use the versioned paths for new integrations.
 
 ## Run locally
 
-Create the database separately and make it accessible through `DATABASE_URL`. From this directory:
+All backend and future agent environment settings belong in the single `EKE-Server/.env` file. The application resolves that file from the backend project root regardless of the working directory; environment variables still take precedence.
+
+Create the database separately and make it accessible through `DATABASE_URL`. The `EKE-Skd` and `EKE-Lib-local` sibling checkouts are required for dependency installation. Install Tesseract and the desired language data on the host, then from this directory:
 
 ```bash
 cp .env.example .env
 # Edit DATABASE_URL and JWT_SECRET_KEY for your environment.
 uv sync
-uv run uvicorn eke_ops.api.app:app --host 127.0.0.1 --port 8000
+uv run uvicorn eke_ops.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
@@ -27,10 +35,10 @@ Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-Infra) serv
 
 ## Build and run independently
 
-Build the image from this directory:
+Build the image from the EKE-Ops workspace root (the OCR SDK and local library are included as sibling build inputs):
 
 ```bash
-docker build -t eke-ops-api .
+docker build -f EKE-Server/Dockerfile -t eke-ops-api .
 ```
 
 Prepare a deployment-specific environment file with a `DATABASE_URL` reachable **from the container**, a private `JWT_SECRET_KEY`, and any other settings from `.env.example`. Apply migrations using EKE-Infra before starting or updating the API:
@@ -44,3 +52,19 @@ The external PostgreSQL service and the container must be able to reach each oth
 For a frontend served from a different origin that calls this API directly, set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins, such as `https://frontend.example.com`. Leave it empty when requests are routed through a same-origin proxy. Restart the API after changing CORS settings.
 
 Demo authentication and the log-based password reset are for local development; the reset link is written to server logs and must not be enabled for production. No production identity provider is implemented yet.
+
+## Backend modules
+
+The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `users` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. Agent evaluation placeholders live under `evals/agents/`. API version routers compose module controllers. `chatbot` is a reserved module and exposes no endpoints yet.
+
+## Image OCR
+
+Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. PDF OCR is not implemented. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd` and `EKE-Lib-local` are local dependencies.
+
+## Authorized RAG and LangGraph
+
+`POST /api/v1/chat/ask` accepts `{"question": "...", "top_k": 5}` and requires a bearer token linked to a server-assigned document identity. PostgreSQL keyword retrieval applies the existing role, organization, workspace, classification, department and project policy before selecting chunk text. The response contains an answer, citations and `answer_mode`. No matching authorized evidence produces an explicit abstention. Search audit events contain no question or document text.
+
+The LangGraph workflow in `modules/agents/rag.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
+
+For a different deployment, `build_rag_graph` accepts a trusted LangChain `Runnable` as its generator; `chat_model_generator(model)` adapts a configured LangChain chat model. The repository does not configure a model or make external model calls by default. Model-generated answers can still be incorrect or susceptible to instructions in source documents; validate claims and citations independently. Sending evidence to a provider or enabling tracing can transmit document contents, so configure those integrations only for authorized destinations.
