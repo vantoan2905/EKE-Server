@@ -2,7 +2,7 @@
 from fastapi import HTTPException, Request
 
 from eke_ops.modules.identity.policy import Principal
-from eke_ops.modules.user import service
+from eke_ops.modules.users import service
 
 
 def get_demo_principal(request: Request) -> Principal:

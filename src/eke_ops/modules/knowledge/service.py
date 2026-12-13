@@ -1,10 +1,10 @@
 """Document use cases; authorization precedes access to text."""
-from sqlalchemy.orm import Session
 
-from eke_ops.api.dto import DocumentChunk, DocumentResponse, DocumentSummary
+from eke_ops.modules.knowledge.dto import DocumentChunk, DocumentResponse, DocumentSummary
 from eke_ops.modules.identity.audit import record_decision
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal, authorize
-from eke_ops.modules.knowledge.dto import DocumentAccess, DocumentScope
+from eke_ops.modules.knowledge.dto import DocumentAccess
+from eke_ops.modules.identity.dto import DocumentScope
 from eke_ops.modules.knowledge import repository
 
 
@@ -34,8 +34,8 @@ def list_documents(principal: Principal) -> list[DocumentSummary]:
     except AuthorizationDenied as exc:
         record_decision(principal, "document:read", "document_list", None, False, exc.reason)
         raise
-    with Session(repository.engine) as session:
-        documents = repository.DocumentRepository(session).list_for_organization(principal.organization_id)
+    with repository.open_repository() as repo:
+        documents = repo.list_for_organization(principal.organization_id)
     visible = []
     for document in documents:
         try:
@@ -47,8 +47,7 @@ def list_documents(principal: Principal) -> list[DocumentSummary]:
 
 
 def read_document(document_id: str, principal: Principal) -> DocumentResponse:
-    with Session(repository.engine) as session:
-        repo = repository.DocumentRepository(session)
+    with repository.open_repository() as repo:
         document = repo.get(document_id)
         if document is None:
             raise DocumentNotFound()

@@ -8,9 +8,8 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
-from sqlalchemy.exc import IntegrityError
 
-from eke_ops.api.dto import (AccountResponse, Credentials, ForgotPassword, LoginResponse,
+from eke_ops.modules.authentication.dto import (AccountResponse, Credentials, ForgotPassword, LoginResponse,
                              MessageResponse, Registration, ResetPassword)
 from eke_ops.core.config import settings
 from eke_ops.modules.authentication import repository
@@ -75,7 +74,7 @@ def register(body: Registration) -> AccountResponse:
                                     password_hash=password_hash(body.password, secrets.token_hex(16)))
     try:
         repository.create_account(account)
-    except IntegrityError as exc:
+    except repository.DuplicateAccountError as exc:
         raise AuthenticationError("email_taken") from exc
     return AccountResponse(id=account.id, email=account.email, display_name=account.display_name)
 

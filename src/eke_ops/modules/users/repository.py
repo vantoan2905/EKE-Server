@@ -1,8 +1,8 @@
 """Persistence for the server-assigned document identity."""
 from sqlalchemy.orm import Session
 
-from eke_ops.infrastructure.db.models import User
-from eke_ops.infrastructure.db.session import engine
+from eke_ops.infrastructure.database.models import User
+from eke_ops.infrastructure.database.session import engine
 from eke_ops.modules.identity.policy import Principal
 
 

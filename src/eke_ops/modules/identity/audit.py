@@ -1,8 +1,8 @@
 """Persist decisions without storing document text."""
 from sqlalchemy.orm import Session
 
-from eke_ops.infrastructure.db.models import AuditEvent
-from eke_ops.infrastructure.db.session import engine
+from eke_ops.infrastructure.database.models import AuditEvent
+from eke_ops.infrastructure.database.session import engine
 from eke_ops.modules.identity.policy import Principal
 
 
