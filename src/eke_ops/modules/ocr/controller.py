@@ -5,11 +5,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from eke_sdk import OCRError, ProviderUnavailableError
 from eke_ops.modules.ocr import service
 from eke_ops.modules.ocr.dto import OCRMarkdownResponse, OCRResponse
 from eke_ops.modules.ocr.markdown import PDF
+
+from eke_ops.api.dependencies import get_ocr_service
+from eke_ops.modules.ocr.service import (ImageRecognitionService, ImageTooLarge, RecognitionFailed,
+                                         RecognitionUnavailable, UnsupportedImage)
+
+ServiceDep = Annotated[ImageRecognitionService, Depends(get_ocr_service)]
 
 router = APIRouter(prefix="/ocr", tags=["OCR"])
 MAX_BYTES = 25 * 1024 * 1024
@@ -17,20 +23,10 @@ CHUNK_BYTES = 1024 * 1024
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}
 
 
-def image_type(header: bytes) -> str | None:
-    if header.startswith(b"\x89PNG\r\n\x1a\n"):
-        return ".png"
-    if header.startswith(b"\xff\xd8\xff"):
-        return ".jpg"
-    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
-        return ".webp"
-    return None
-
-
 def document_type(header: bytes) -> str | None:
     if header.startswith(b"%PDF-"):
         return ".pdf"
-    return image_type(header)
+    return service.image_type(header)
 
 
 @contextmanager
@@ -40,7 +36,7 @@ def saved_upload(file: UploadFile, *, allow_pdf: bool) -> Iterator[Path]:
     and declared content type are not trusted."""
     try:
         header = file.file.read(12)
-        suffix = document_type(header) if allow_pdf else image_type(header)
+        suffix = document_type(header) if allow_pdf else service.image_type(header)
         if not suffix:
             raise HTTPException(status_code=415, detail="unsupported file format" if allow_pdf else "unsupported image format")
         file.file.seek(0)
@@ -59,19 +55,25 @@ def saved_upload(file: UploadFile, *, allow_pdf: bool) -> Iterator[Path]:
 
 
 @router.post("/recognize", summary="Recognize text in an image", response_model=OCRResponse)
-def recognize(file: Annotated[UploadFile, File(description="PNG, JPEG or WebP image up to 25 MB")]) -> dict:
+def recognize(file: Annotated[UploadFile, File(description="PNG, JPEG or WebP image up to 25 MB")],
+              service: ServiceDep) -> dict:
     """Recognize an uploaded image using the configured local OCR provider.
 
     Requires a bearer token. The upload is removed after recognition. PDF is
     not yet supported; an unavailable OCR engine returns 503.
     """
-    with saved_upload(file, allow_pdf=False) as path:
-        try:
-            return service.recognize(path)
-        except ProviderUnavailableError as exc:
-            raise HTTPException(status_code=503, detail="OCR engine unavailable") from exc
-        except OCRError as exc:
-            raise HTTPException(status_code=422, detail="image recognition failed") from exc
+    try:
+        return service.recognize(file.file)
+    except UnsupportedImage as exc:
+        raise HTTPException(status_code=415, detail="unsupported image format") from exc
+    except ImageTooLarge as exc:
+        raise HTTPException(status_code=413, detail="image exceeds 25 MB") from exc
+    except RecognitionUnavailable as exc:
+        raise HTTPException(status_code=503, detail="OCR engine unavailable") from exc
+    except RecognitionFailed as exc:
+        raise HTTPException(status_code=422, detail="image recognition failed") from exc
+    finally:
+        file.file.close()
 
 
 @router.post("/markdown", summary="Convert a document to Markdown", response_model=OCRMarkdownResponse)

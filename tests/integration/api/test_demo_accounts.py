@@ -178,7 +178,7 @@ def test_reset_link_expires_and_is_replaced_by_new_request(client, caplog):
 
 
 def test_authenticated_account_can_submit_image_to_ocr(client, monkeypatch):
-    from eke_ops.modules.ocr import service as ocr_service
+    from eke_ops.modules.ocr import sdk as ocr_service
 
     api, engine = client
     email = f'ocr-{uuid4()}@example.com'

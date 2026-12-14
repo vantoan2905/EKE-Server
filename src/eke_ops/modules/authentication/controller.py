@@ -1,9 +1,14 @@
 """HTTP controller for demo authentication."""
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from eke_ops.modules.authentication.dto import AccountResponse, Credentials, ForgotPassword, LoginResponse, MessageResponse, Registration, ResetPassword
 from eke_ops.infrastructure.auth.guard import public
-from eke_ops.modules.authentication import service
+from eke_ops.api.dependencies import get_authentication_service
+from eke_ops.modules.authentication.service import AuthenticationService, AuthenticationError
+
+ServiceDep = Annotated[AuthenticationService, Depends(get_authentication_service)]
 
 router = APIRouter(prefix="/auth", tags=["Demo authentication"])
 
@@ -23,22 +28,22 @@ _ERRORS = {
 def _call(function, *args):
     try:
         return function(*args)
-    except service.AuthenticationError as exc:
+    except AuthenticationError as exc:
         status, detail = _ERRORS[exc.code]
         raise HTTPException(status_code=status, detail=detail) from exc
 
 
-def require_demo() -> None:
+def require_demo(service: ServiceDep) -> None:
     _call(service.demo_enabled)
 
 
-def require_reset() -> None:
+def require_reset(service: ServiceDep) -> None:
     _call(service.reset_enabled)
 
 
 @router.post("/forgot-password", status_code=202, dependencies=[Depends(require_reset)], response_model=MessageResponse)
 @public
-def forgot_password(body: ForgotPassword) -> MessageResponse:
+def forgot_password(body: ForgotPassword, service: ServiceDep) -> MessageResponse:
     """Request a demo password-reset link for an email address.
 
     The response is identical whether or not the account exists. When enabled,
@@ -50,7 +55,7 @@ def forgot_password(body: ForgotPassword) -> MessageResponse:
 
 @router.post("/reset-password", dependencies=[Depends(require_reset)], response_model=MessageResponse)
 @public
-def reset_password(body: ResetPassword) -> MessageResponse:
+def reset_password(body: ResetPassword, service: ServiceDep) -> MessageResponse:
     """Change a password using a valid, unexpired, single-use reset token.
 
     A successful reset invalidates the account's existing sessions. Invalid,
@@ -61,7 +66,7 @@ def reset_password(body: ResetPassword) -> MessageResponse:
 
 @router.post("/register", status_code=201, dependencies=[Depends(require_demo)], response_model=AccountResponse)
 @public
-def register(body: Registration) -> AccountResponse:
+def register(body: Registration, service: ServiceDep) -> AccountResponse:
     """Create a local demo account and return its public profile.
 
     Email addresses are normalized; an existing email returns 409. Registration
@@ -72,7 +77,7 @@ def register(body: Registration) -> AccountResponse:
 
 @router.post("/login", dependencies=[Depends(require_demo)], response_model=LoginResponse)
 @public
-def login(body: Credentials) -> LoginResponse:
+def login(body: Credentials, service: ServiceDep) -> LoginResponse:
     """Authenticate a demo account and issue an eight-hour bearer token.
 
     Invalid credentials return 401. Send the token in the Authorization header
@@ -89,6 +94,6 @@ def me(request: Request) -> AccountResponse:
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_demo)])
-def logout(request: Request) -> None:
+def logout(request: Request, service: ServiceDep) -> None:
     """Revoke the current bearer-token session and return 204 without a body."""
     service.logout(request.state.token_hash)

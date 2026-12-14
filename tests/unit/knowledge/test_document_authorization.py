@@ -5,24 +5,22 @@ import pytest
 from fastapi import HTTPException
 
 from eke_ops.modules.knowledge import controller as api, service
-from eke_ops.modules.knowledge import repository
 from eke_ops.api.app import app
 from eke_ops.modules.identity.policy import Principal
 
 
-def test_document_read_denied_before_fetching_chunks(monkeypatch):
+def test_document_read_denied_before_fetching_chunks():
     principal = Principal('u', 'org', 'Employee', frozenset({'engineering'}), frozenset({'p'}))
     document = {'id': 'd', 'title': 'Test', 'version': 1, 'organization_id': 'org', 'workspace_organization_id': 'org',
                 'classification': 'confidential', 'departments': ['finance'], 'projects': ['p']}
     repo = Mock()
     from eke_ops.modules.knowledge.dto import DocumentAccess
     repo.get.return_value = DocumentAccess.from_row(document)
-    monkeypatch.setattr(repository, 'open_repository', lambda: nullcontext(repo))
     audit = Mock()
-    monkeypatch.setattr(service, 'record_decision', audit)
+    documents = service.DocumentService(lambda: nullcontext(repo), audit)
 
     with pytest.raises(HTTPException) as error:
-        api.read_document('d', principal)
+        api.read_document('d', principal, documents)
     assert error.value.status_code == 404
     repo.get.assert_called_once_with('d')
     repo.chunks.assert_not_called()

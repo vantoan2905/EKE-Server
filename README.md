@@ -2,6 +2,60 @@
 
 The backend is a Python 3.12 application with FastAPI and PostgreSQL. It includes JWT-based demo authentication, document authorization and local image OCR through EKE-Skd.
 
+## Application boundaries
+
+HTTP controllers translate requests and application errors. The service classes in
+`authentication`, `users`, `knowledge`, `chatbot` and `ocr` receive their dependencies
+through their constructors. The API connects them to SQLAlchemy, LangGraph and
+the OCR SDK in `src/eke_ops/api/dependencies.py`.
+
+Solid arrows show calls across the three layers. The dotted arrow shows where
+FastAPI gets the configured services.
+
+```mermaid
+flowchart TB
+    subgraph http["HTTP layer"]
+        router["api/v1/router.py"] --> controllers["Feature controllers"]
+        wiring["api/dependencies.py"] -. supplies services .-> controllers
+    end
+    subgraph application["Application layer"]
+        auth["AuthenticationService"]
+        identity["IdentityService"]
+        documents["DocumentService"]
+        chat["ChatService"]
+        ocr["ImageRecognitionService"]
+    end
+    subgraph adapters["Persistence and execution adapters"]
+        repositories["Account, user and document repositories"]
+        audit["identity/audit.py"]
+        graph["agents/rag.py · LangGraph"]
+        search["PostgresKeywordRetriever"]
+        sdk["ocr/sdk.py"]
+    end
+    controllers --> auth
+    controllers -->|resolve document identity| identity
+    controllers --> documents
+    controllers --> chat
+    controllers --> ocr
+    auth --> repositories
+    identity --> repositories
+    documents --> repositories
+    documents --> audit
+    chat --> audit
+    chat --> graph
+    graph --> search
+    ocr --> sdk
+    repositories --> db[("PostgreSQL · EKE-Infra")]
+    audit --> db
+    search --> db
+    sdk --> engine["EKE-Skd · Tesseract"]
+```
+
+For example, `DocumentService` opens a scoped `DocumentReader`, checks the shared
+identity policy before reading chunks and records the decision through an injected
+audit function. A unit test can supply an in-memory reader and capture audit calls.
+HTTP tests can substitute a whole service through FastAPI dependency overrides.
+
 ## API versions
 
 The current API is version 1, exposed under `/api/v1` (for example, `POST /api/v1/auth/login`, `GET /api/v1/documents`, and `GET /api/v1/health`). Swagger at `/docs` documents the versioned endpoints. Existing unversioned routes remain available for compatibility but are omitted from the OpenAPI schema. They have the same authentication and authorization rules as v1.
@@ -55,7 +109,7 @@ Demo authentication and the log-based password reset are for local development; 
 
 ## Backend modules
 
-The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `users` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. Agent evaluation placeholders live under `evals/agents/`. API version routers compose module controllers. `chatbot` is a reserved module and exposes no endpoints yet.
+The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `users` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. Agent evaluation placeholders live under `evals/agents/`. API version routers compose module controllers. `chatbot` exposes the authorized RAG endpoint.
 
 ## Image OCR
 

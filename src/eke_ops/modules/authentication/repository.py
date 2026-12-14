@@ -1,6 +1,6 @@
 """Database operations for authentication."""
 from datetime import datetime, timedelta
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -9,26 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from eke_ops.infrastructure.database.models import Account, AccountSession, PasswordResetToken
 from eke_ops.infrastructure.database.session import engine
-
-
-@dataclass(frozen=True)
-class NewAccount:
-    id: str
-    email: str
-    display_name: str
-    password_hash: str
-
-
-@dataclass(frozen=True)
-class StoredAccount:
-    id: str
-    email: str
-    display_name: str
-    password_hash: str
-
-
-class DuplicateAccountError(Exception):
-    """An account violates a database uniqueness constraint."""
+from eke_ops.modules.authentication.ports import DuplicateAccountError, NewAccount, StoredAccount
 
 
 def create_account(account: NewAccount) -> None:
