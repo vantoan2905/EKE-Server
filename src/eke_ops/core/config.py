@@ -1,23 +1,75 @@
-"""Application settings loaded from environment variables or .env."""
+"""Read server configuration from an explicit mapping or the backend environment."""
 
+import os
+from collections.abc import Mapping
 from pathlib import Path
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from dotenv import dotenv_values
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 BACKEND_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+_BOOLEAN = TypeAdapter(bool)
 
 
-class Settings(BaseSettings):
-    ocr_language: str = "eng"
-    ocr_markdown_engine: str = "mock"
-    database_url: str
-    enable_demo_auth: bool = False
-    jwt_secret_key: str = ""
-    enable_demo_password_reset: bool = False
-    demo_reset_url: str = ""
-    cors_allowed_origins: str = ""
+class Settings:
+    """An explicit environment is isolated from local files and process secrets."""
 
-    model_config = SettingsConfigDict(env_file=BACKEND_ENV_FILE, extra="ignore")
+    def __init__(self, *, env: Mapping[str, str] | None = None) -> None:
+        values = self._environment() if env is None else self._normalize(env)
+        self.database_url = self._database_url(values.get("DATABASE_URL", ""))
+        self.jwt_secret_key = values.get("JWT_SECRET_KEY", "")
+        self.enable_demo_auth = self._flag(values, "ENABLE_DEMO_AUTH")
+        self.enable_demo_password_reset = self._flag(values, "ENABLE_DEMO_PASSWORD_RESET")
+        self.demo_reset_url = values.get("DEMO_RESET_URL", "")
+        self.demo_reset_directory = values.get("DEMO_RESET_DIRECTORY", "")
+        self.cors_allowed_origins = values.get("CORS_ALLOWED_ORIGINS", "")
+        self.host = values.get("UVICORN_HOST") or values.get("API_BIND_ADDRESS", "")
+        self.port = values.get("UVICORN_PORT") or values.get("API_PORT", "")
+        self.ocr_language = values.get("OCR_LANGUAGE", "eng")
+        self.ocr_markdown_engine = values.get("OCR_MARKDOWN_ENGINE", "mock")
+
+    def listener(self) -> tuple[str, int]:
+        """Validate the listener only when this process starts its own HTTP server."""
+        if not self.host.strip():
+            raise ValueError("Set UVICORN_HOST or API_BIND_ADDRESS")
+        try:
+            port = int(self.port)
+        except ValueError:
+            raise ValueError("Set UVICORN_PORT or API_PORT to an integer") from None
+        if not 1 <= port <= 65535:
+            raise ValueError("The HTTP port must be between 1 and 65535")
+        return self.host.strip(), port
+
+    @property
+    def origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
+
+    @classmethod
+    def _environment(cls) -> dict[str, str]:
+        return {**cls._normalize(dotenv_values(BACKEND_ENV_FILE)), **cls._normalize(os.environ)}
+
+    @staticmethod
+    def _normalize(values: Mapping[str, str | None]) -> dict[str, str]:
+        return {key.upper(): value for key, value in values.items() if value is not None}
+
+    @staticmethod
+    def _database_url(value: str) -> str:
+        if not value.strip():
+            raise ValueError("DATABASE_URL is required")
+        try:
+            make_url(value)
+        except (ArgumentError, ValueError):
+            raise ValueError("Invalid DATABASE_URL") from None
+        return value
+
+    @staticmethod
+    def _flag(values: Mapping[str, str], name: str) -> bool:
+        try:
+            return _BOOLEAN.validate_python(values.get(name, "false"))
+        except ValidationError:
+            raise ValueError(f"{name} must be a boolean") from None
 
 
 settings = Settings()

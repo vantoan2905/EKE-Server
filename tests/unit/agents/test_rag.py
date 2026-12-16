@@ -14,7 +14,9 @@ def principal():
 def test_graph_quotes_authorized_hits_and_preserves_citations():
     retriever = Mock()
     retriever.search.return_value = [SearchHit("c1", "d1", "Title", 2, "Evidence", 0.7)]
-    result = build_rag_graph(retriever).invoke({"principal": principal(), "question": "what?", "top_k": 3})
+    result = build_rag_graph(retriever).invoke(
+        {"principal": principal(), "question": "what?", "top_k": 3}
+    )
     assert result["answer"] == "Evidence [c1]"
     assert result["documents"][0].metadata["chunk_id"] == "c1"
     assert retriever.search.call_args.args[0].principal == principal()
@@ -34,6 +36,10 @@ def test_graph_abstains_without_invoking_generator():
 def test_graph_accepts_injected_langchain_generator():
     retriever = Mock()
     retriever.search.return_value = [SearchHit("c1", "d1", "Title", 1, "evidence", 1.0)]
-    generator = RunnableLambda(lambda data: f"Generated from {data['documents'][0].metadata['chunk_id']}")
-    result = build_rag_graph(retriever, generator).invoke({"principal": principal(), "question": "what?"})
+    generator = RunnableLambda(
+        lambda data: f"Generated from {data['documents'][0].metadata['chunk_id']}"
+    )
+    result = build_rag_graph(retriever, generator).invoke(
+        {"principal": principal(), "question": "what?"}
+    )
     assert result["answer"] == "Generated from c1"

@@ -1,7 +1,7 @@
-"""PostgreSQL engine used by the API."""
+"""Build a connection pool for a single application."""
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 
-from eke_ops.core.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+def create_database(database_url: str) -> Engine:
+    return create_engine(database_url, pool_pre_ping=True, hide_parameters=True)

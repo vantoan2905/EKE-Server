@@ -1,4 +1,5 @@
 """Read operations needed by the document use cases."""
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Protocol

@@ -1,0 +1,2 @@
+class UnsupportedImage(Exception):
+    pass

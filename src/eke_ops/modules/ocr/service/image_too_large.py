@@ -1,0 +1,2 @@
+class ImageTooLarge(Exception):
+    pass

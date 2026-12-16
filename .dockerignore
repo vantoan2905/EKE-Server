@@ -4,3 +4,8 @@
 .pytest_cache
 .env
 .env.*
+**/.private/
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

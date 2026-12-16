@@ -1,6 +1,11 @@
 import pytest
 
-from eke_ops.modules.identity.policy import (AuthorizationDenied, Principal, authorize, check_authorization)
+from eke_ops.modules.identity.policy import (
+    AuthorizationDenied,
+    Principal,
+    authorize,
+    check_authorization,
+)
 
 
 def principal(user: str, organization: str, departments: set[str]) -> Principal:
@@ -34,8 +39,12 @@ def test_workspace_role_and_unknown_classification_fail_closed() -> None:
     engineer = principal("user-eng", "org-northstar", {"engineering"})
     doc = resource("org-northstar", ["engineering"])
     assert not check_authorization(engineer, "document:write", doc)[0]
-    assert not check_authorization(engineer, "document:read", {**doc, "workspace_organization_id": "org-harbor"})[0]
-    assert not check_authorization(engineer, "document:read", {**doc, "classification": "secret"})[0]
+    assert not check_authorization(
+        engineer, "document:read", {**doc, "workspace_organization_id": "org-harbor"}
+    )[0]
+    assert not check_authorization(engineer, "document:read", {**doc, "classification": "secret"})[
+        0
+    ]
 
 
 def test_decorator_blocks_operation_before_it_runs_and_preserves_reason() -> None:
@@ -57,15 +66,22 @@ def test_decorator_blocks_operation_before_it_runs_and_preserves_reason() -> Non
 
 
 def test_typed_document_scope_preserves_authorization_rules() -> None:
-    from eke_ops.modules.knowledge.dto import DocumentAccess
     from eke_ops.modules.identity.dto import DocumentScope
+    from eke_ops.modules.knowledge.dto import DocumentAccess
 
     user = principal("user-eng", "org-northstar", {"engineering"})
-    document = DocumentAccess.from_row({
-        "id": "doc", "title": "Budget", "version": 1,
-        "organization_id": "org-northstar", "workspace_organization_id": "org-northstar",
-        "classification": "confidential", "departments": ["finance"], "projects": ["atlas"],
-    })
+    document = DocumentAccess.from_row(
+        {
+            "id": "doc",
+            "title": "Budget",
+            "version": 1,
+            "organization_id": "org-northstar",
+            "workspace_organization_id": "org-northstar",
+            "classification": "confidential",
+            "departments": ["finance"],
+            "projects": ["atlas"],
+        }
+    )
     assert check_authorization(user, "document:read", document) == (False, "department_denied")
     scope = DocumentScope("org-northstar", "org-northstar")
     assert check_authorization(user, "document:read", scope) == (True, "allowed")

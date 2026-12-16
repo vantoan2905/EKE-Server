@@ -1,15 +1,16 @@
 """Compose version 1 module controllers."""
-from fastapi import APIRouter, HTTPException
+
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import literal, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from eke_ops.api.dependencies import get_services
 from eke_ops.api.dto import HealthResponse
 from eke_ops.infrastructure.auth.guard import public
-from eke_ops.infrastructure.database.session import engine
 from eke_ops.modules.authentication.controller import router as authentication_router
+from eke_ops.modules.chatbot.controller import router as chatbot_router
 from eke_ops.modules.knowledge.controller import router as knowledge_router
 from eke_ops.modules.ocr.controller import router as ocr_router
-from eke_ops.modules.chatbot.controller import router as chatbot_router
 
 router = APIRouter()
 router.include_router(authentication_router)
@@ -18,17 +19,22 @@ router.include_router(ocr_router)
 router.include_router(chatbot_router)
 
 
-@router.get("/health", tags=["System"], summary="Check API and database health",
-            response_model=HealthResponse, responses={503: {"description": "PostgreSQL is unavailable"}})
+@router.get(
+    "/health",
+    tags=["System"],
+    summary="Check API and database health",
+    response_model=HealthResponse,
+    responses={503: {"description": "PostgreSQL is unavailable"}},
+)
 @public
-def health() -> HealthResponse:
+def health(request: Request) -> HealthResponse:
     """Check whether the API can execute a query against PostgreSQL.
 
     Returns 503 when the database cannot be reached or the query fails.
     This public endpoint does not validate application data or migrations.
     """
     try:
-        with engine.connect() as connection:
+        with get_services(request).engine.connect() as connection:
             connection.execute(select(literal(1)))
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="database unavailable") from exc

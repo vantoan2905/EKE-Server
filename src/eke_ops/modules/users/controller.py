@@ -1,11 +1,12 @@
 """HTTP dependency for resolving authenticated document identities."""
+
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 
-from eke_ops.modules.identity.policy import Principal
 from eke_ops.api.dependencies import get_identity_service
-from eke_ops.modules.users.service import IdentityService, IdentityError
+from eke_ops.modules.identity.policy import Principal
+from eke_ops.modules.users.service import IdentityError, IdentityService
 
 ServiceDep = Annotated[IdentityService, Depends(get_identity_service)]
 

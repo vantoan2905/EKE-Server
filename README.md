@@ -28,7 +28,7 @@ flowchart TB
     subgraph adapters["Persistence and execution adapters"]
         repositories["Account, user and document repositories"]
         audit["identity/audit.py"]
-        graph["agents/rag.py · LangGraph"]
+        graph["agents/rag/workflow.py · LangGraph"]
         search["PostgresKeywordRetriever"]
         sdk["ocr/sdk.py"]
     end
@@ -56,6 +56,14 @@ identity policy before reading chunks and records the decision through an inject
 audit function. A unit test can supply an in-memory reader and capture audit calls.
 HTTP tests can substitute a whole service through FastAPI dependency overrides.
 
+`EkeApplication` owns its database pool and lazy chat workflow. Pass an existing
+SQLAlchemy engine to its constructor to manage that engine's lifetime yourself.
+`ApplicationServices` creates the repositories and connects them to the controllers.
+Each class has its own Python file. Packages such as `authentication.dto`,
+`knowledge.service`, `identity.policy` and `infrastructure.database.models` export
+their public classes from `__init__.py`. Pydantic and SQLAlchemy retain their
+declarative field definitions.
+
 ## API versions
 
 The current API is version 1, exposed under `/api/v1` (for example, `POST /api/v1/auth/login`, `GET /api/v1/documents`, and `GET /api/v1/health`). Swagger at `/docs` documents the versioned endpoints. Existing unversioned routes remain available for compatibility but are omitted from the OpenAPI schema. They have the same authentication and authorization rules as v1.
@@ -72,10 +80,25 @@ Create the database separately and make it accessible through `DATABASE_URL`. Th
 cp .env.example .env
 # Edit DATABASE_URL and JWT_SECRET_KEY for your environment.
 uv sync
-uv run --env-file .env uvicorn eke_ops.main:app
+uv run eke-ops
 ```
 
-The local Uvicorn command uses `UVICORN_HOST` and `UVICORN_PORT`, which the example file derives from `API_BIND_ADDRESS` and `API_PORT`. Compose publishes the same address and uses `API_CONTAINER_HOST` and `API_CONTAINER_PORT` inside Docker. With the example values, open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
+The template leaves `DATABASE_URL`, `COMPOSE_DATABASE_URL` and `JWT_SECRET_KEY`
+empty. Use the SQLAlchemy `postgresql+psycopg` driver with your private database
+credentials. Set the local database URL for Python and the container URL for Compose.
+Use a unique random signing key of at least 32 bytes. Generate one locally with
+`python -c "import secrets; print(secrets.token_urlsafe(48))"` and store it only
+in the ignored `.env` file or a deployment secret store. Restrict access to the
+file with `chmod 600 .env`. Changing the signing key invalidates existing JWTs.
+Keep real credentials, personal details, private keys and reset links out of source
+control, logs and example files.
+
+The `eke-ops` command starts Uvicorn. For live reload, run
+`uv run --env-file .env uvicorn eke_ops.main:app --reload`.
+The local listener uses `UVICORN_HOST` and `UVICORN_PORT`, which the example file derives from `API_BIND_ADDRESS` and `API_PORT`. Compose publishes the same address and uses `API_CONTAINER_HOST` and `API_CONTAINER_PORT` inside Docker. With the example values, open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`. Set `EKE_TEST_DATABASE_URL` in the
+process environment to run integration tests against a dedicated migrated
+PostgreSQL test database. The tests generate temporary credentials and operate
+on isolated test records.
 
 ## Run with Docker Compose
 
@@ -85,7 +108,7 @@ Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
 docker compose up -d --build
 ```
 
-Start the independent [EKE-Infra](https://github.com/vantoan2905/EKE-Infra) service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
+Start the independent `EKE-Infra` service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
 
 ## Build and run independently
 
@@ -105,7 +128,22 @@ The external PostgreSQL service and the container must be able to reach each oth
 
 For a frontend served from a different origin that calls this API directly, set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins, such as `https://frontend.example.com`. Leave it empty when requests are routed through a same-origin proxy. Restart the API after changing CORS settings.
 
-Demo authentication and the log-based password reset are for local development; the reset link is written to server logs and must not be enabled for production. No production identity provider is implemented yet.
+### Local demo password reset
+
+The example disables password reset. For local development only, enable both
+`ENABLE_DEMO_AUTH` and `ENABLE_DEMO_PASSWORD_RESET`, set `DEMO_RESET_URL` to the
+frontend and set `DEMO_RESET_DIRECTORY` to a private directory. Relative paths
+resolve from the server project root. Inside Docker the directory lives in the
+container. The sample path `.private/reset-links` is excluded from Git and Docker
+builds.
+
+For a known account, `POST /api/v1/auth/forgot-password` writes the latest link
+to an owner-only file named after the SHA-256 digest of the normalized email.
+The API returns the same response for unknown accounts. Links expire after
+15 minutes and can be used once. Remove local files after use. The API omits
+reset links from logs and submitted values from validation error responses.
+Keep both demo features off in production. A production identity provider is
+outside this implementation.
 
 ## Backend modules
 
@@ -130,12 +168,12 @@ Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as mult
 }
 ```
 
-**The result is simulated.** `OCR_MARKDOWN_ENGINE=mock`, the only engine so far, returns the same sample invoice with headings, a table and a list, plus one short section per extra PDF page (up to five). It counts PDF pages but does not read the text. `is_mock` lets the UI label the result. To connect real OCR, implement `MarkdownEngine.convert(path, media_type)` in `modules/ocr/markdown.py`, register it in `service.get_markdown_engine` and select it with `OCR_MARKDOWN_ENGINE`; the endpoint and response stay the same.
+**The result is simulated.** `OCR_MARKDOWN_ENGINE=mock`, the only engine so far, returns the same sample invoice with headings, a table and a list, plus one short section per extra PDF page (up to five). It counts PDF pages but does not read the text. `is_mock` lets the UI label the result. To connect real OCR, implement `MarkdownEngine.convert(path, media_type)` in `modules/ocr/markdown/`, register it in `service.get_markdown_engine` and select it with `OCR_MARKDOWN_ENGINE`; the endpoint and response stay the same.
 
 ## Authorized RAG and LangGraph
 
 `POST /api/v1/chat/ask` accepts `{"question": "...", "top_k": 5}` and requires a bearer token linked to a server-assigned document identity. PostgreSQL keyword retrieval applies the existing role, organization, workspace, classification, department and project policy before selecting chunk text. The response contains an answer, citations and `answer_mode`. No matching authorized evidence produces an explicit abstention. Search audit events contain no question or document text.
 
-The LangGraph workflow in `modules/agents/rag.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
+The LangGraph workflow in `modules/agents/rag/workflow.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
 
 For a different deployment, `build_rag_graph` accepts a trusted LangChain `Runnable` as its generator; `chat_model_generator(model)` adapts a configured LangChain chat model. The repository does not configure a model or make external model calls by default. Model-generated answers can still be incorrect or susceptible to instructions in source documents; validate claims and citations independently. Sending evidence to a provider or enabling tracing can transmit document contents, so configure those integrations only for authorized destinations.

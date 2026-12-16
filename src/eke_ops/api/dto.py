@@ -1,4 +1,5 @@
 """HTTP request and response contracts."""
+
 from pydantic import BaseModel
 
 

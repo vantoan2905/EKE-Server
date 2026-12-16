@@ -10,3 +10,8 @@ EKE-Infra
 EKE-Lib-APIs
 EKE-MCP-Server
 docs
+**/.private/
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

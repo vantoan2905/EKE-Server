@@ -1,0 +1,2 @@
+class RecognitionFailed(Exception):
+    pass
