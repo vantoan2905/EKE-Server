@@ -115,6 +115,23 @@ The backend is a modular monolith. Active features live under `src/eke_ops/modul
 
 Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. This HTTP endpoint accepts images only. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd`, `EKE-Core` and `EKE-Lib-local` are local dependencies.
 
+## OCR to Markdown (mock)
+
+`POST /api/v1/ocr/markdown` converts a PDF, PNG, JPEG or WebP file (multipart field `file`, maximum 25 MB) to Markdown for the UI's OCR workspace. It requires a bearer token. The file type is detected from the file's first bytes; the client's file name and content type are not trusted. Other types return 415 and larger files 413.
+
+```json
+{
+  "markdown": "> **Mock OCR result.** ...\n\n# HÓA ĐƠN BÁN HÀNG\n...",
+  "filename": "invoice.pdf",
+  "media_type": "application/pdf",
+  "pages": 3,
+  "engine": "mock",
+  "is_mock": true
+}
+```
+
+**The result is simulated.** `OCR_MARKDOWN_ENGINE=mock`, the only engine so far, returns the same sample invoice with headings, a table and a list, plus one short section per extra PDF page (up to five). It counts PDF pages but does not read the text. `is_mock` lets the UI label the result. To connect real OCR, implement `MarkdownEngine.convert(path, media_type)` in `modules/ocr/markdown.py`, register it in `service.get_markdown_engine` and select it with `OCR_MARKDOWN_ENGINE`; the endpoint and response stay the same.
+
 ## Authorized RAG and LangGraph
 
 `POST /api/v1/chat/ask` accepts `{"question": "...", "top_k": 5}` and requires a bearer token linked to a server-assigned document identity. PostgreSQL keyword retrieval applies the existing role, organization, workspace, classification, department and project policy before selecting chunk text. The response contains an answer, citations and `answer_mode`. No matching authorized evidence produces an explicit abstention. Search audit events contain no question or document text.

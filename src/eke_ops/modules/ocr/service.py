@@ -1,9 +1,14 @@
 """Validate and stage an uploaded image for a local recognition provider."""
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
+
+
+from eke_ops.core.config import settings
+from eke_ops.modules.ocr.markdown import MarkdownEngine, MarkdownResult, MockMarkdownEngine
 
 
 class UnsupportedImage(Exception):
@@ -58,3 +63,16 @@ class ImageRecognitionService:
                     output.write(chunk)
                     chunk = source.read(CHUNK_BYTES)
             return self.recognize_path(path)
+
+
+@lru_cache(maxsize=1)
+def get_markdown_engine() -> MarkdownEngine:
+    engines = {"mock": MockMarkdownEngine}
+    try:
+        return engines[settings.ocr_markdown_engine]()
+    except KeyError:
+        raise ValueError(f"Unknown OCR_MARKDOWN_ENGINE: {settings.ocr_markdown_engine}") from None
+
+
+def to_markdown(path: Path, media_type: str) -> MarkdownResult:
+    return get_markdown_engine().convert(path, media_type)
