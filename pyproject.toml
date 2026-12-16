@@ -38,4 +38,5 @@ dev = [
 
 [tool.uv.sources]
 eke-sdk = { path = "../EKE-Skd", editable = true }
+eke-ocr-core = { path = "../EKE-Core", editable = true }
 eke-ocr-local = { path = "../EKE-Lib-local", editable = true }

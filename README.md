@@ -48,7 +48,7 @@ flowchart TB
     repositories --> db[("PostgreSQL · EKE-Infra")]
     audit --> db
     search --> db
-    sdk --> engine["EKE-Skd · Tesseract"]
+    sdk --> engine["EKE-Skd → EKE-Core → Tesseract"]
 ```
 
 For example, `DocumentService` opens a scoped `DocumentReader`, checks the shared
@@ -66,7 +66,7 @@ Version-specific routes live in `src/eke_ops/api/v1/`. A future version can defi
 
 All backend and future agent environment settings belong in the single `EKE-Server/.env` file. The application resolves that file from the backend project root regardless of the working directory; environment variables still take precedence.
 
-Create the database separately and make it accessible through `DATABASE_URL`. The `EKE-Skd` and `EKE-Lib-local` sibling checkouts are required for dependency installation. Install Tesseract and the desired language data on the host, then from this directory:
+Create the database separately and make it accessible through `DATABASE_URL`. The `EKE-Skd`, `EKE-Core` and `EKE-Lib-local` sibling checkouts are required for dependency installation. Install Tesseract and the desired language data on the host, then from this directory:
 
 ```bash
 cp .env.example .env
@@ -113,7 +113,7 @@ The backend is a modular monolith. Active features live under `src/eke_ops/modul
 
 ## Image OCR
 
-Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. PDF OCR is not implemented. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd` and `EKE-Lib-local` are local dependencies.
+Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. This HTTP endpoint accepts images only. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd`, `EKE-Core` and `EKE-Lib-local` are local dependencies.
 
 ## Authorized RAG and LangGraph
 

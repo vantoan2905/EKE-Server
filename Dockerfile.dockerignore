@@ -7,7 +7,6 @@
 **/.env.*
 EKE-UI
 EKE-Infra
-EKE-Core
 EKE-Lib-APIs
 EKE-MCP-Server
 docs
