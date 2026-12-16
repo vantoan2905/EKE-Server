@@ -4,6 +4,8 @@ services:
       context: ..
       dockerfile: EKE-Server/Dockerfile
     environment:
+      UVICORN_HOST: ${API_CONTAINER_HOST:?Set API_CONTAINER_HOST in .env}
+      UVICORN_PORT: ${API_CONTAINER_PORT:?Set API_CONTAINER_PORT in .env}
       OCR_LANGUAGE: ${OCR_LANGUAGE:-eng}
       DATABASE_URL: ${COMPOSE_DATABASE_URL:?Set COMPOSE_DATABASE_URL in backend/.env}
       ENABLE_DEMO_AUTH: ${ENABLE_DEMO_AUTH:-false}
@@ -12,7 +14,7 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     ports:
-      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
+      - "${API_BIND_ADDRESS:?Set API_BIND_ADDRESS in .env}:${API_PORT:?Set API_PORT in .env}:${API_CONTAINER_PORT}"
     networks: [eke-network, backend-database-network]
 
 networks:

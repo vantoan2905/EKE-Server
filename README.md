@@ -72,10 +72,10 @@ Create the database separately and make it accessible through `DATABASE_URL`. Th
 cp .env.example .env
 # Edit DATABASE_URL and JWT_SECRET_KEY for your environment.
 uv sync
-uv run uvicorn eke_ops.main:app --host 127.0.0.1 --port 8000
+uv run --env-file .env uvicorn eke_ops.main:app
 ```
 
-Open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
+The local Uvicorn command uses `UVICORN_HOST` and `UVICORN_PORT`, which the example file derives from `API_BIND_ADDRESS` and `API_PORT`. Compose publishes the same address and uses `API_CONTAINER_HOST` and `API_CONTAINER_PORT` inside Docker. With the example values, open http://127.0.0.1:8000/docs for the API documentation. Run tests with `uv run python -m pytest`; PostgreSQL integration tests also require `EKE_TEST_DATABASE_URL` pointing to a migrated test database.
 
 ## Run with Docker Compose
 
