@@ -12,5 +12,8 @@ COPY EKE-Core/pyproject.toml EKE-Core/README.md /workspace/EKE-Core/
 COPY EKE-Core/src /workspace/EKE-Core/src
 COPY EKE-Lib-local/LICENSE EKE-Lib-local/pyproject.toml EKE-Lib-local/README.md /workspace/EKE-Lib-local/
 COPY EKE-Lib-local/src /workspace/EKE-Lib-local/src
-RUN uv sync --locked --no-dev
+ARG MINERU_GPU=0
+RUN --mount=type=cache,target=/root/.cache/uv if [ "$MINERU_GPU" = 1 ]; then \
+        uv sync --locked --no-dev --extra gpu; \
+    else uv sync --locked --no-dev; fi
 CMD ["uvicorn", "eke_ops.main:app"]

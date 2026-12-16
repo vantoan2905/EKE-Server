@@ -1,0 +1,15 @@
+services:
+  api:
+    build:
+      args:
+        MINERU_GPU: "1"
+    gpus: all
+    environment:
+      OCR_MARKDOWN_ENGINE: mineru
+      MINERU_MODEL_SMALL_BACKEND: torch
+      MINERU_DEVICE_MODE: cuda
+      MINERU_HOME: /var/cache/mineru
+    volumes:
+      - mineru-models:/var/cache/mineru
+volumes:
+  mineru-models:

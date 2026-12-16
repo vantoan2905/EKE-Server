@@ -15,3 +15,5 @@ docs
 **/*.key
 **/*.p12
 **/*.pfx
+
+**/.venv-mineru

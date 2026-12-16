@@ -153,7 +153,7 @@ The backend is a modular monolith. Active features live under `src/eke_ops/modul
 
 Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as multipart field `file` to `POST /api/v1/ocr/recognize`. The response contains recognized text, regions and provider metadata. The uploaded image is temporarily stored on the server and removed after processing. This HTTP endpoint accepts images only. Set `OCR_LANGUAGE` to the Tesseract language codes installed on the host, such as `eng` or `eng+vie`; the container includes English and Vietnamese language data. Tesseract is required separately for local development. The Docker build uses the workspace root as context because `EKE-Skd`, `EKE-Core` and `EKE-Lib-local` are local dependencies.
 
-## OCR to Markdown (mock)
+## OCR to Markdown
 
 `POST /api/v1/ocr/markdown` converts a PDF, PNG, JPEG or WebP file (multipart field `file`, maximum 25 MB) to Markdown for the UI's OCR workspace. It requires a bearer token. The file type is detected from the file's first bytes; the client's file name and content type are not trusted. Other types return 415 and larger files 413.
 
@@ -168,7 +168,23 @@ Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as mult
 }
 ```
 
-**The result is simulated.** `OCR_MARKDOWN_ENGINE=mock`, the only engine so far, returns the same sample invoice with headings, a table and a list, plus one short section per extra PDF page (up to five). It counts PDF pages but does not read the text. `is_mock` lets the UI label the result. To connect real OCR, implement `MarkdownEngine.convert(path, media_type)` in `modules/ocr/markdown/`, register it in `service.get_markdown_engine` and select it with `OCR_MARKDOWN_ENGINE`; the endpoint and response stay the same.
+The example above uses the default mock engine. Select `OCR_MARKDOWN_ENGINE=mineru`
+for real GPU OCR through EKE-Skd and the MinerU plugin in EKE-Lib-local. The API
+returns the document Markdown with `engine="mineru"` and `is_mock=false`.
+
+For local Python, install the GPU extra with `uv sync --locked --extra gpu`,
+then run `uv run --extra gpu --env-file .env eke-ops`. Point `MINERU_HOME` at
+your existing model cache or let MinerU download models on first use.
+
+For Docker, run the following from EKE-Server with the database network running:
+
+```bash
+docker compose -f compose.yaml -f compose.gpu.yaml up -d --build api
+```
+
+From the EKE-Ops root, use `docker compose -f compose.yaml -f EKE-Server/compose.gpu.yaml up -d --build`.
+The override requests NVIDIA GPU access, installs the CUDA dependencies and selects
+the MinerU engine. The named volume retains downloaded models across restarts.
 
 ## Authorized RAG and LangGraph
 
