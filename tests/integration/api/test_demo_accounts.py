@@ -506,3 +506,59 @@ def test_rag_only_uses_authorized_evidence(client):
                 text("DELETE FROM eke_dev.organizations WHERE id = ANY(:ids)"),
                 {"ids": [org, other]},
             )
+
+
+def test_ocr_images_are_persisted_and_private(client):
+    from io import BytesIO
+
+    from PIL import Image
+
+    from eke_ops.api.dependencies import get_markdown_service
+    from eke_ops.modules.ocr.markdown import MarkdownResult
+    from eke_ops.modules.ocr.service import MarkdownService
+
+    api, engine = client
+    emails = [f"images-{uuid4()}@example.test" for _ in range(2)]
+    payload = BytesIO()
+    Image.new("RGB", (3, 3), "blue").save(payload, format="PNG")
+    image = payload.getvalue()
+    markdown = "# Output\n\n$a^2$\n\n![Figure](images/test.png)"
+
+    class FixtureEngine:
+        def convert(self, path, media_type):
+            return MarkdownResult(markdown, 1, "fixture", False, images={"images/test.png": image})
+
+    api.app.dependency_overrides[get_markdown_service] = lambda: MarkdownService(
+        FixtureEngine(), save_images=api.app.state.services.ocr_images.save
+    )
+    try:
+        headers = []
+        for email in emails:
+            credentials = {"email": email, "password": token_urlsafe()}
+            assert (
+                api.post(
+                    "/api/v1/auth/register", json={**credentials, "display_name": "OCR Test"}
+                ).status_code
+                == 201
+            )
+            token = api.post("/api/v1/auth/login", json=credentials).json()["access_token"]
+            headers.append({"Authorization": f"Bearer {token}"})
+        result = api.post(
+            "/api/v1/ocr/markdown",
+            headers=headers[0],
+            files={"file": ("sample.png", image, "image/png")},
+        )
+        assert result.status_code == 200
+        assert result.json()["markdown"] == markdown
+        path = "/api/v1" + result.json()["image_urls"]["images/test.png"]
+        assert api.get(path).status_code == 401
+        assert api.get(path, headers=headers[1]).status_code == 404
+        saved = api.get(path, headers=headers[0])
+        assert saved.content == image
+        assert saved.headers["content-type"] == "image/png"
+        assert saved.headers["cache-control"] == "private, no-store"
+    finally:
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM eke_dev.accounts WHERE email = ANY(:emails)"), {"emails": emails}
+            )

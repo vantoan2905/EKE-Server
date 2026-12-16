@@ -3,6 +3,8 @@ services:
     build:
       context: ..
       dockerfile: EKE-Server/Dockerfile
+      args:
+        OCR_ENABLE_PADDLE: ${OCR_ENABLE_PADDLE:-0}
     environment:
       UVICORN_HOST: ${API_CONTAINER_HOST:?Set API_CONTAINER_HOST in .env}
       UVICORN_PORT: ${API_CONTAINER_PORT:?Set API_CONTAINER_PORT in .env}

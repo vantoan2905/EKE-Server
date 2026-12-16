@@ -168,9 +168,25 @@ Authenticated clients can send a PNG, JPEG or WebP image (maximum 25 MB) as mult
 }
 ```
 
-The example above uses the default mock engine. Select `OCR_MARKDOWN_ENGINE=mineru`
-for real GPU OCR through EKE-Skd and the MinerU plugin in EKE-Lib-local. The API
-returns the document Markdown with `engine="mineru"` and `is_mock=false`.
+The example uses the default mock engine. `GET /api/v1/ocr/modes` reads the Core
+catalog through EKE-Skd. It returns a `count` of registered modes and a `modes`
+list with each provider name, device, supported file types, and dependency
+installation status. Installation status does not check model files or GPU
+runtime health. For each upload pass an optional `engine` query parameter.
+Without it, the server uses `OCR_MARKDOWN_ENGINE`.
+
+| Engine | Input | Requirements |
+| --- | --- | --- |
+| `mineru` | PDF and images | MinerU GPU extra and NVIDIA CUDA |
+| `marker` | PDF | Marker runtime and models |
+| `tesseract` | Images | Tesseract executable and language data |
+| `paddleocr` | Images | Optional PaddleOCR runtime and models |
+
+Each provider returns the shared Markdown view through EKE-Skd. The Markdown
+endpoint always supplies `markdown`, `engine`, `pages`, and `is_mock`.
+The image recognition endpoint also includes `markdown` alongside text and
+regions. Enable PaddleOCR with `uv sync --locked --extra paddle` or set
+`OCR_ENABLE_PADDLE=1` in the backend Docker build environment.
 
 For local Python, install the GPU extra with `uv sync --locked --extra gpu`,
 then run `uv run --extra gpu --env-file .env eke-ops`. Point `MINERU_HOME` at
@@ -185,6 +201,24 @@ docker compose -f compose.yaml -f compose.gpu.yaml up -d --build api
 From the EKE-Ops root, use `docker compose -f compose.yaml -f EKE-Server/compose.gpu.yaml up -d --build`.
 The override requests NVIDIA GPU access, installs the CUDA dependencies and selects
 the MinerU engine. The named volume retains downloaded models across restarts.
+
+### Extracted images
+
+MinerU and Marker return raster images alongside the document Markdown. The API
+stores them with the signed-in account in the EKE-Infra PostgreSQL volume.
+`image_urls` maps Markdown image references to authenticated
+`GET /api/v1/ocr/images/{image_id}` paths. The Markdown source is returned
+unchanged from the OCR result. Requests for another account's images return 404.
+
+The EKE-Infra migration `0008_ocr_images` creates the image table. The root Compose
+stack runs the migration service before starting the API. When running the API
+and Vite on the host, apply the migration to their database first. From the
+EKE-Ops root with the Infra database running, use:
+
+```bash
+docker compose run --rm migrate
+```
+
 
 ## Authorized RAG and LangGraph
 

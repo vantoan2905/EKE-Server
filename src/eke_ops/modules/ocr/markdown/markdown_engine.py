@@ -1,7 +1,6 @@
 from pathlib import Path
 from typing import Protocol
 
-
 from .markdown_result import MarkdownResult
 
 

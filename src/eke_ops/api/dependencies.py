@@ -3,7 +3,8 @@
 from functools import cached_property, partial
 from pathlib import Path
 
-from fastapi import Request
+from eke_sdk import ProviderUnavailableError, get_ocr_modes
+from fastapi import HTTPException, Request
 from sqlalchemy import Engine
 
 from eke_ops.core.config import BACKEND_ENV_FILE, Settings
@@ -16,6 +17,7 @@ from eke_ops.modules.chatbot.service import ChatService
 from eke_ops.modules.identity.audit import AuditRecorder
 from eke_ops.modules.knowledge.repository import open_repository
 from eke_ops.modules.knowledge.service import DocumentService
+from eke_ops.modules.ocr.image_store import OCRImageStore
 from eke_ops.modules.ocr.sdk import OCRClient
 from eke_ops.modules.ocr.service import (
     ImageRecognitionService,
@@ -41,6 +43,7 @@ class ApplicationServices:
             partial(open_repository, engine), self.audit.record_decision
         )
         self.ocr = ImageRecognitionService(OCRClient(config.ocr_language).recognize)
+        self.ocr_images = OCRImageStore(engine)
 
     def authentication(self) -> AuthenticationService:
         delivery = None
@@ -62,9 +65,11 @@ class ApplicationServices:
             ExtractiveAnswer(PostgresKeywordRetriever(self.engine)), self.audit.record_decision
         )
 
-    @cached_property
-    def markdown(self) -> MarkdownService:
-        return MarkdownService(get_markdown_engine(self.config.ocr_markdown_engine))
+    def markdown(self, engine: str | None = None) -> MarkdownService:
+        mode = engine if engine is not None else self.config.ocr_markdown_engine
+        return MarkdownService(
+            get_markdown_engine(mode, self.config.ocr_language), save_images=self.ocr_images.save
+        )
 
 
 def get_services(request: Request) -> ApplicationServices:
@@ -92,5 +97,10 @@ def get_ocr_service(request: Request) -> ImageRecognitionService:
     return get_services(request).ocr
 
 
-def get_markdown_service(request: Request) -> MarkdownService:
-    return get_services(request).markdown
+def get_markdown_service(request: Request, engine: str | None = None) -> MarkdownService:
+    if engine is not None and all(mode.name != engine for mode in get_ocr_modes().modes):
+        raise HTTPException(status_code=422, detail="unknown OCR engine")
+    try:
+        return get_services(request).markdown(engine)
+    except ProviderUnavailableError as exc:
+        raise HTTPException(status_code=503, detail="OCR engine unavailable") from exc

@@ -1,8 +1,4 @@
-"""Engines that turn an uploaded document into Markdown.
-
-Only a mock engine exists for now, so the UI can be built against the final
-response shape. A real engine implements ``MarkdownEngine`` and is selected
-with the ``OCR_MARKDOWN_ENGINE`` setting; the HTTP contract stays the same."""
+"""Engines that turn an uploaded document into Markdown."""
 
 from .markdown_engine import MarkdownEngine
 from .markdown_result import MarkdownResult

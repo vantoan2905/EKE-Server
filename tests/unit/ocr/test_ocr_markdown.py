@@ -1,6 +1,8 @@
 from unittest.mock import Mock
 
 import pytest
+from eke_ocr_local.models.markdown_location import MarkdownLocation
+from eke_sdk import OCRMode, OCRModeCatalog, OCRResult, ProviderUnavailableError
 from fastapi.testclient import TestClient
 
 from eke_ops.api.app import app
@@ -8,6 +10,7 @@ from eke_ops.api.dependencies import get_markdown_service
 from eke_ops.infrastructure.auth.guard import authenticate
 from eke_ops.modules.ocr import service
 from eke_ops.modules.ocr.markdown import MockMarkdownEngine
+from eke_ops.modules.ocr.markdown.sdk_engine import SDKMarkdownEngine
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"image-data"
 
@@ -34,6 +37,7 @@ def test_markdown_requires_authentication():
         response = anonymous.post(
             "/api/v1/ocr/markdown", files={"file": ("scan.png", PNG, "image/png")}
         )
+        assert anonymous.get("/api/v1/ocr/modes").status_code == 401
     assert response.status_code == 401
 
 
@@ -91,3 +95,85 @@ def test_engine_is_selected_by_setting():
     with pytest.raises(ValueError, match="OCR_MARKDOWN_ENGINE"):
         service.get_markdown_engine("missing")
     assert isinstance(service.get_markdown_engine("mock"), MockMarkdownEngine)
+
+
+@pytest.mark.parametrize(
+    ("engine", "content", "filename", "media_type", "pages"),
+    [
+        ("tesseract", PNG, "scan.png", "image/png", 1),
+        ("paddleocr", PNG, "scan.png", "image/png", 1),
+        ("marker", pdf(2), "scan.pdf", "application/pdf", 2),
+        ("mineru", pdf(2), "scan.pdf", "application/pdf", 2),
+    ],
+)
+def test_explicit_mode_uses_shared_markdown_result(
+    client, monkeypatch, engine, content, filename, media_type, pages
+):
+    mock = Mock()
+    location = MarkdownLocation(0, 12, 2, (0.125, 0.25, 0.75, 0.5))
+    mock.return_value.recognize.return_value = OCRResult(
+        engine, metadata={"pages": pages}, markdown="# Recognized",
+        source_locations=(location,) if engine == "mineru" else (),
+    )
+    monkeypatch.setattr("eke_ops.modules.ocr.markdown.sdk_engine.OCR", mock)
+    service.get_markdown_engine.cache_clear()
+    try:
+        response = client.post(
+            "/api/v1/ocr/markdown",
+            params={"engine": engine},
+            files={"file": (filename, content, media_type)},
+        )
+        assert response.status_code == 200
+        assert response.json() == {
+            "markdown": "# Recognized",
+            "filename": filename,
+            "media_type": media_type,
+            "pages": pages,
+            "engine": engine,
+            "is_mock": False,
+            "image_urls": {},
+            "source_locations": [
+                {"start": 0, "end": 12, "page": 2, "bbox": [0.125, 0.25, 0.75, 0.5]}
+            ] if engine == "mineru" else [],
+        }
+        assert mock.call_args.args[0].provider == engine
+        mock.return_value.recognize.assert_called_once()
+    finally:
+        service.get_markdown_engine.cache_clear()
+
+
+def test_explicit_mode_rejects_unknown_and_incompatible_inputs(client):
+    assert (
+        client.post(
+            "/api/v1/ocr/markdown?engine=unknown", files={"file": ("scan.png", PNG, "image/png")}
+        ).status_code
+        == 422
+    )
+    wrong_format = client.post(
+        "/api/v1/ocr/markdown?engine=tesseract",
+        files={"file": ("scan.png", pdf(1), "image/png")},
+    )
+    assert wrong_format.status_code == 415
+    assert (
+        wrong_format.json()["detail"] == "This OCR engine does not support the uploaded file type"
+    )
+
+
+def test_modes_are_discovered_through_the_sdk(client, monkeypatch):
+    catalog = OCRModeCatalog((OCRMode("custom", file_types=("pdf",)),))
+    monkeypatch.setattr("eke_ops.modules.ocr.controller.get_ocr_modes", lambda: catalog)
+    response = client.get("/api/v1/ocr/modes")
+    assert response.status_code == 200
+    assert response.json() == {
+        "count": 1,
+        "modes": [{"name": "custom", "device": "cpu", "file_types": ["pdf"], "installed": True}],
+    }
+
+
+def test_missing_engine_returns_unavailable(client, monkeypatch):
+    monkeypatch.setattr(SDKMarkdownEngine, "convert", Mock(side_effect=ProviderUnavailableError))
+    response = client.post(
+        "/api/v1/ocr/markdown?engine=mineru",
+        files={"file": ("scan.png", PNG, "image/png")},
+    )
+    assert response.status_code == 503
