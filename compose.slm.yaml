@@ -1,0 +1,34 @@
+services:
+  api:
+    environment:
+      OCR_SLM_BASE_URL: http://slm:8080/v1
+      OCR_SLM_MODEL: ${OCR_SLM_MODEL:-${OCR_SLM_REPO:-Qwen/Qwen3-1.7B-GGUF:Q8_0}}
+  slm:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:b5197d09c3a2c93bd2b8348b4e9c1080975213ed101f3af1b96276f27ab9a30b
+    command:
+      - --hf-repo
+      - ${OCR_SLM_REPO:-Qwen/Qwen3-1.7B-GGUF:Q8_0}
+      - --alias
+      - ${OCR_SLM_MODEL:-${OCR_SLM_REPO:-Qwen/Qwen3-1.7B-GGUF:Q8_0}}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "16384"
+      - --parallel
+      - "1"
+      - --threads
+      - ${OCR_SLM_THREADS:-4}
+      - --n-gpu-layers
+      - "0"
+    environment:
+      LLAMA_CACHE: /models
+    volumes:
+      - slm-models:/models
+    ports:
+      - "127.0.0.1:${OCR_SLM_PORT:-8081}:8080"
+    networks: [eke-network]
+
+volumes:
+  slm-models:

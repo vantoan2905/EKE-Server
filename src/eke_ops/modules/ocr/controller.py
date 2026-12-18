@@ -3,13 +3,22 @@
 from typing import Annotated
 from uuid import UUID
 
+import httpx
 from eke_sdk import get_ocr_modes
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy.exc import SQLAlchemyError
 
-from eke_ops.api.dependencies import get_markdown_service, get_ocr_service, get_services
+from eke_ops.api.dependencies import (
+    get_markdown_service,
+    get_ocr_extraction_service,
+    get_ocr_service,
+    get_services,
+)
 from eke_ops.modules.ocr.dto import OCRMarkdownResponse, OCRResponse
+from eke_ops.modules.ocr.dto.ocr_extraction_request import OCRExtractionRequest
+from eke_ops.modules.ocr.dto.ocr_extraction_response import OCRExtractionResponse
 from eke_ops.modules.ocr.dto.ocr_modes_response import OCRModesResponse
+from eke_ops.modules.ocr.extraction import OCRExtractionService
 from eke_ops.modules.ocr.service import (
     ImageRecognitionService,
     ImageTooLarge,
@@ -52,10 +61,35 @@ class OCRController(APIRouter):
             summary="Convert a document to Markdown",
             response_model=OCRMarkdownResponse,
         )
+        self.add_api_route(
+            "/extract",
+            self.extract,
+            methods=["POST"],
+            response_model=OCRExtractionResponse,
+            summary="Extract grounded document fields with the local SLM",
+        )
 
     def modes(self) -> OCRModesResponse:
         catalog = get_ocr_modes()
         return OCRModesResponse(count=catalog.count, modes=catalog.modes)
+
+    def extract(
+        self,
+        document: OCRExtractionRequest,
+        service: Annotated[OCRExtractionService, Depends(get_ocr_extraction_service)],
+    ) -> OCRExtractionResponse:
+        """Extract fields from supplied Markdown with exact source offsets."""
+        try:
+            return service.extract(document.markdown)
+        except httpx.TimeoutException as exc:
+            raise HTTPException(status_code=504, detail="SLM extraction timed out") from exc
+        except httpx.HTTPStatusError as exc:
+            status = 503 if exc.response.status_code >= 500 else 502
+            raise HTTPException(status_code=status, detail="SLM extraction failed") from exc
+        except (httpx.RequestError, httpx.InvalidURL) as exc:
+            raise HTTPException(status_code=503, detail="SLM unavailable") from exc
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise HTTPException(status_code=502, detail="Invalid SLM extraction result") from exc
 
     def image(self, image_id: UUID, request: Request) -> Response:
         """Return image bytes only to the account that owns this OCR output."""

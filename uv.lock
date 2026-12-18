@@ -1343,6 +1343,7 @@ source = { editable = "." }
 dependencies = [
     { name = "eke-sdk" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "langchain" },
     { name = "langgraph" },
     { name = "pillow" },
@@ -1365,7 +1366,6 @@ paddle = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "ipykernel" },
     { name = "matplotlib" },
     { name = "pandas" },
@@ -1378,6 +1378,7 @@ requires-dist = [
     { name = "eke-ocr-local", extras = ["paddle"], marker = "extra == 'paddle'", editable = "../EKE-Lib-local" },
     { name = "eke-sdk", editable = "../EKE-Skd" },
     { name = "fastapi", specifier = ">=0.115,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "langchain", specifier = ">=1.2,<2" },
     { name = "langgraph", specifier = ">=1,<2" },
     { name = "pillow", specifier = ">=10" },
@@ -1393,7 +1394,6 @@ provides-extras = ["gpu", "paddle"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "ipykernel", specifier = ">=7.4.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "pandas", specifier = ">=3.1.1" },

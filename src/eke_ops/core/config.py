@@ -29,6 +29,8 @@ class Settings:
         self.port = values.get("UVICORN_PORT") or values.get("API_PORT", "")
         self.ocr_language = values.get("OCR_LANGUAGE", "eng")
         self.ocr_markdown_engine = values.get("OCR_MARKDOWN_ENGINE", "mock")
+        self.ocr_slm_base_url = values.get("OCR_SLM_BASE_URL", "").strip()
+        self.ocr_slm_model = values.get("OCR_SLM_MODEL", "Qwen/Qwen3-1.7B-GGUF:Q8_0").strip()
 
     def listener(self) -> tuple[str, int]:
         """Validate the listener only when this process starts its own HTTP server."""

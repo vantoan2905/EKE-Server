@@ -219,6 +219,39 @@ EKE-Ops root with the Infra database running, use:
 docker compose run --rm migrate
 ```
 
+### Local SLM information extraction
+
+The optional authenticated `POST /api/v1/ocr/extract` endpoint accepts
+`{"markdown": "..."}` (1–32,000 characters) and calls a configured local
+OpenAI-compatible chat completion server. It divides longer Markdown into
+bounded batches, asks the model for structured document fields and verifies
+each value and its evidence against the referenced Markdown block.
+
+For example, from the EKE-Ops root, start MinerU OCR and the CPU-based
+Qwen3-1.7B extraction service together:
+
+```bash
+docker compose -f compose.yaml -f EKE-Server/compose.gpu.yaml -f EKE-Server/compose.slm.yaml up -d --build
+```
+
+The SLM override downloads the official Qwen3-1.7B GGUF model into a named
+volume. The first start requires network access. For host development, start
+only the SLM service with `docker compose -f compose.yaml -f EKE-Server/compose.slm.yaml up -d slm`
+and set `OCR_SLM_BASE_URL=http://127.0.0.1:8081/v1` in the backend environment.
+The API inside Compose reaches it at `http://slm:8080/v1`. The loopback binding
+allows local development clients to use the model service.
+An empty `OCR_SLM_BASE_URL` disables extraction. Set `OCR_SLM_REPO`,
+`OCR_SLM_MODEL`, `OCR_SLM_THREADS` or `OCR_SLM_PORT` in the Compose invocation
+environment to customize the runtime. For a different model endpoint, set
+`OCR_SLM_BASE_URL` and `OCR_SLM_MODEL` in the backend environment.
+
+The response includes the model identifier, an array of proposed fields
+(`name`, `value`, `evidence`, `start`, `end`) and a count of discarded
+fields. Offsets use UTF-16 code units relative to the submitted Markdown.
+The UI resolves offsets against the existing OCR PDF source locations and
+exports the structured results as JSON. A model can mislabel or omit fields
+even when its quoted values are grounded; review the evidence before using
+extracted data in automated business operations.
 
 ## Authorized RAG and LangGraph
 

@@ -17,6 +17,7 @@ from eke_ops.modules.chatbot.service import ChatService
 from eke_ops.modules.identity.audit import AuditRecorder
 from eke_ops.modules.knowledge.repository import open_repository
 from eke_ops.modules.knowledge.service import DocumentService
+from eke_ops.modules.ocr.extraction import OCRExtractionService
 from eke_ops.modules.ocr.image_store import OCRImageStore
 from eke_ops.modules.ocr.sdk import OCRClient
 from eke_ops.modules.ocr.service import (
@@ -44,6 +45,11 @@ class ApplicationServices:
         )
         self.ocr = ImageRecognitionService(OCRClient(config.ocr_language).recognize)
         self.ocr_images = OCRImageStore(engine)
+        self.ocr_extraction = (
+            OCRExtractionService(config.ocr_slm_base_url, config.ocr_slm_model)
+            if config.ocr_slm_base_url and config.ocr_slm_model
+            else None
+        )
 
     def authentication(self) -> AuthenticationService:
         delivery = None
@@ -95,6 +101,13 @@ def get_chat_service(request: Request) -> ChatService:
 
 def get_ocr_service(request: Request) -> ImageRecognitionService:
     return get_services(request).ocr
+
+
+def get_ocr_extraction_service(request: Request) -> OCRExtractionService:
+    service = get_services(request).ocr_extraction
+    if service is None:
+        raise HTTPException(status_code=503, detail="SLM extraction is disabled")
+    return service
 
 
 def get_markdown_service(request: Request, engine: str | None = None) -> MarkdownService:
