@@ -1,5 +1,5 @@
 services:
-  api:
+  api: &backend-service
     build:
       context: ..
       dockerfile: EKE-Server/Dockerfile
@@ -12,6 +12,9 @@ services:
       OCR_LANGUAGE: ${OCR_LANGUAGE:-eng}
       OCR_SLM_BASE_URL: ${OCR_SLM_BASE_URL:-}
       OCR_SLM_MODEL: ${OCR_SLM_MODEL:-Qwen/Qwen3-1.7B-GGUF:Q8_0}
+      NEO4J_URL: ${NEO4J_URL:-}
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
       DATABASE_URL: ${COMPOSE_DATABASE_URL:?Set COMPOSE_DATABASE_URL in backend/.env}
       ENABLE_DEMO_AUTH: ${ENABLE_DEMO_AUTH:-false}
       ENABLE_DEMO_PASSWORD_RESET: ${ENABLE_DEMO_PASSWORD_RESET:-false}
@@ -22,6 +25,13 @@ services:
     ports:
       - "${API_BIND_ADDRESS:?Set API_BIND_ADDRESS in .env}:${API_PORT:?Set API_PORT in .env}:${API_CONTAINER_PORT}"
     networks: [eke-network, backend-database-network]
+  worker:
+    <<: *backend-service
+    command: ["python", "-m", "eke_ops.worker"]
+    ports: []
+    depends_on:
+      api:
+        condition: service_started
 
 networks:
   eke-network:

@@ -21,3 +21,4 @@ class OCRMarkdownResponse(BaseModel):
     is_mock: bool
     image_urls: dict[str, str] = Field(default_factory=dict)
     source_locations: tuple[OCRSourceLocation, ...] = ()
+    ocr_run_id: str | None = None

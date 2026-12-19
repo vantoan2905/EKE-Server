@@ -1,5 +1,5 @@
 services:
-  api:
+  api: &mineru-runtime
     build:
       args:
         MINERU_GPU: "1"
@@ -11,5 +11,7 @@ services:
       MINERU_HOME: /var/cache/mineru
     volumes:
       - mineru-models:/var/cache/mineru
+  worker:
+    <<: *mineru-runtime
 volumes:
   mineru-models:

@@ -22,7 +22,7 @@ class OCRImageStore:
         urls = {}
         with Session(self.engine) as session, session.begin():
             for filename, image in images.items():
-                data = self._encode(image)
+                data = self.encode(image)
                 media_type = IMAGE_MEDIA_TYPES.get(image_type(data[:12]) or "")
                 if media_type is None:
                     raise OCRError("Unsupported extracted image type")
@@ -40,7 +40,7 @@ class OCRImageStore:
             )
 
     @staticmethod
-    def _encode(image: object) -> bytes:
+    def encode(image: object) -> bytes:
         if isinstance(image, bytes):
             return image
         if isinstance(image, Image.Image):

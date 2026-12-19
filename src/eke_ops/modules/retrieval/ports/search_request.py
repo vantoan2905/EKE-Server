@@ -8,3 +8,5 @@ class SearchRequest:
     principal: Principal
     query: str
     top_k: int = 5
+    document_id: str | None = None
+    version_id: str | None = None

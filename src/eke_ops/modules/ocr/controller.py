@@ -60,6 +60,7 @@ class OCRController(APIRouter):
             methods=["POST"],
             summary="Convert a document to Markdown",
             response_model=OCRMarkdownResponse,
+            response_model_exclude_none=True,
         )
         self.add_api_route(
             "/extract",
@@ -133,6 +134,7 @@ class OCRController(APIRouter):
         request: Request,
         file: Annotated[UploadFile, File(description="PDF, PNG, JPEG or WebP file up to 25 MB")],
         service: Annotated[MarkdownService, Depends(get_markdown_service)],
+        persist: bool = False,
     ) -> OCRMarkdownResponse:
         """Return the document's content as Markdown for the OCR workspace to show and edit.
 
@@ -146,7 +148,10 @@ class OCRController(APIRouter):
         try:
             account = getattr(request.state, "account", None)
             return service.convert(
-                file.file, file.filename, account_id=account.id if account else None
+                file.file,
+                file.filename,
+                account_id=account.id if account else None,
+                persist=persist,
             )
         except UnsupportedImage as exc:
             raise HTTPException(

@@ -25,17 +25,25 @@ class MarkdownService:
         max_bytes: int = MAX_BYTES,
         *,
         save_images: Callable[[str, dict[str, object]], dict[str, str]] | None = None,
+        save_run: Callable[[str, bytes, OCRMarkdownResponse], str] | None = None,
     ) -> None:
         self.engine = engine
         self.upload = Upload(max_bytes)
         self.save_images = save_images
+        self.save_run = save_run
 
     def convert(
-        self, source: BinaryIO, filename: str | None, *, account_id: str | None = None
+        self,
+        source: BinaryIO,
+        filename: str | None,
+        *,
+        account_id: str | None = None,
+        persist: bool = False,
     ) -> OCRMarkdownResponse:
         name = Path((filename or "").replace("\\", "/")).name[:255] or "document"
         with self.upload.stage(source, allow_pdf=True) as path:
             media_type = MEDIA_TYPES[path.suffix]
+            source_data = path.read_bytes() if persist else None
             try:
                 result = self.engine.convert(path, media_type)
             except InvalidImageError as exc:
@@ -52,7 +60,7 @@ class MarkdownService:
                 image_urls = self.save_images(account_id, result.images)
             except (OCRError, OSError, SQLAlchemyError) as exc:
                 raise RecognitionUnavailable() from exc
-        return OCRMarkdownResponse(
+        response = OCRMarkdownResponse(
             markdown=result.markdown,
             filename=name,
             media_type=media_type,
@@ -62,3 +70,11 @@ class MarkdownService:
             image_urls=image_urls,
             source_locations=result.source_locations,
         )
+        if persist:
+            if account_id is None or self.save_run is None or source_data is None:
+                raise RecognitionUnavailable()
+            try:
+                response.ocr_run_id = self.save_run(account_id, source_data, response)
+            except SQLAlchemyError as exc:
+                raise RecognitionUnavailable() from exc
+        return response

@@ -108,7 +108,7 @@ Copy `.env.example` to `.env` and adjust the settings. From this directory, run:
 docker compose up -d --build
 ```
 
-Start the independent `EKE-Infra` service first and wait for its `migrate` service to complete successfully. This Compose file starts only the API and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
+Start the independent `EKE-Infra` service first and wait for its `migrate` service to complete successfully. This Compose file starts the API and ingestion worker and joins the existing `DATABASE_NETWORK_NAME` network created by EKE-Infra. Set the same network name in both projects, and ensure `COMPOSE_DATABASE_URL` matches the database credentials and name. `DATABASE_URL` is used by locally running Python processes. The root EKE-Ops Compose configuration coordinates startup automatically. To connect the frontend Compose project, give both projects the same `EKE_NETWORK_NAME`.
 
 ## Build and run independently
 
@@ -148,6 +148,53 @@ outside this implementation.
 ## Backend modules
 
 The backend is a modular monolith. Active features live under `src/eke_ops/modules/`: `authentication` handles demo account sessions, `users` resolves document identities, and `knowledge` handles authorized document access. Each implemented feature separates HTTP controllers, application services and ORM repositories where applicable. DTOs form the request, response and service boundaries; shared database mappings and authentication guards remain under `infrastructure`. Agent evaluation placeholders live under `evals/agents/`. API version routers compose module controllers. `chatbot` exposes the authorized RAG endpoint.
+
+## Authenticated document workflows
+
+Apply the EKE-Infra migrations through `0011` before using the library. The API accepts uploads and records durable ingestion jobs in PostgreSQL. The worker claims jobs, reuses OCR artifacts when available, runs optional SLM field extraction, and moves the version to review. A writer publishes the reviewed version. The database holds originals, extracted images, raw Markdown, reviewed content, fields and source locations.
+
+For local development launch the worker in a separate terminal with the same settings as the API:
+
+```bash
+uv run python -m eke_ops.worker
+```
+
+The worker uses PostgreSQL row locks, leases, `LISTEN/NOTIFY` and polling for recovery. Failed jobs can be retried from the document details view. The Compose worker uses the same OCR GPU and optional SLM overrides as the API.
+
+### Development memberships
+
+Knowledge endpoints require an active JWT account linked to a document identity. Register a development account using the UI and apply the synthetic fixture in EKE-Infra. Link the first fixture administrator using a trusted local database administrator connection. Replace the example email with the registered account's normalized email:
+
+```sql
+UPDATE eke_dev.accounts
+SET user_id = 'user-admin'
+WHERE email = 'admin@example.test' AND user_id IS NULL;
+```
+
+Sign in again and open Access Management. The administrator can assign other registered accounts roles, departments and projects within the organization. The new membership and document access services enforce the existing RBAC/ABAC policy, including explicit restricted-document grants. Use production identity integration before deploying public account administration.
+
+### Document API
+
+All paths below use `/api/v1` and require the caller's own bearer token.
+
+| Operation | API |
+| --- | --- |
+| Effective identity and capabilities | `GET /identity/me` |
+| Organization membership administration | `GET`, `POST /organizations/{id}/members`, `PATCH /organizations/{id}/members/{user_id}` |
+| Search library | `POST /documents/search` |
+| Upload file or promote an OCR run | `POST /documents` |
+| Read or update metadata | `GET /documents/{id}/library`, `PATCH /documents/{id}` |
+| Version history and upload | `GET`, `POST /documents/{id}/versions` |
+| Review, publish or restore | `PATCH /documents/{id}/versions/{version_id}/review`, `POST .../publish`, `POST .../restore` |
+| Create an editable revision from a published version | `POST /documents/{id}/versions/{version_id}/edit` |
+| Original artifact | `GET /documents/{id}/versions/{version_id}/file` |
+| Document permissions | `GET`, `PATCH /documents/{id}/access` |
+| Document or knowledge chat | `POST /chat/ask` with optional `document_id`, `version_id` and `mode` |
+| Graph exploration | `GET /graph/explore?query=...` |
+
+`POST /ocr/markdown?persist=true` returns an account-owned `ocr_run_id` which can be included in the upload metadata instead of sending the original again. The server imports the original OCR output and its source evidence into the new document version. Optional `review_markdown` in the upload metadata preserves edits from the OCR workspace as the initial review content, alongside the raw recognition result.
+
+Set `OCR_SLM_BASE_URL` and `OCR_SLM_MODEL` to enable local generated answers and field extraction. The extractive chat mode works with PostgreSQL keyword retrieval. Set `NEO4J_URL`, `NEO4J_USER` and `NEO4J_PASSWORD` to enable the optional graph adapter. Without a Neo4j connection the graph service builds the same authorized evidence graph from PostgreSQL. The adapter refreshes requested graph facts during exploration.
 
 ## Image OCR
 

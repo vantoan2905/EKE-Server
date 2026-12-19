@@ -24,7 +24,13 @@ class RAGWorkflow:
 
     def retrieve(self, state: RAGState) -> dict:
         hits = self.retriever.search(
-            SearchRequest(state["principal"], state["question"], state.get("top_k", 5))
+            SearchRequest(
+                state["principal"],
+                state["question"],
+                state.get("top_k", 5),
+                state.get("document_id"),
+                state.get("version_id"),
+            )
         )
         documents = [
             Document(
@@ -35,6 +41,9 @@ class RAGWorkflow:
                     "title": hit.title,
                     "version": hit.version,
                     "score": hit.score,
+                    "version_id": hit.version_id,
+                    "quote": hit.text,
+                    "source_locations": hit.source_locations,
                 },
             )
             for hit in hits

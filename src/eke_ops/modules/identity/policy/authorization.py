@@ -11,17 +11,26 @@ def _value(resource: Resource, key: str) -> Any:
     return resource.get(key) if isinstance(resource, Mapping) else getattr(resource, key, None)
 
 
+READ_ACTIONS = frozenset({"document:read", "document:search", "document:chat", "graph:read"})
+WRITE_ACTIONS = frozenset(
+    {
+        "document:write",
+        "document:ingest",
+        "document:version",
+        "document:publish",
+        "document:archive",
+    }
+)
+ADMIN_ACTIONS = frozenset(
+    {"document:access:manage", "identity:membership:manage", "experiment:run", "trace:read"}
+)
 ROLE_PERMISSIONS = {
-    "Platform Admin": frozenset(
-        {"document:read", "document:write", "experiment:run", "trace:read"}
-    ),
-    "Organization Admin": frozenset(
-        {"document:read", "document:write", "experiment:run", "trace:read"}
-    ),
-    "Knowledge Manager": frozenset({"document:read", "document:write", "experiment:run"}),
-    "AI Engineer": frozenset({"document:read", "experiment:run", "trace:read"}),
-    "Evaluator": frozenset({"document:read", "experiment:run"}),
-    "Employee": frozenset({"document:read"}),
+    "Platform Admin": READ_ACTIONS | WRITE_ACTIONS | ADMIN_ACTIONS,
+    "Organization Admin": READ_ACTIONS | WRITE_ACTIONS | ADMIN_ACTIONS,
+    "Knowledge Manager": READ_ACTIONS | WRITE_ACTIONS | {"experiment:run"},
+    "AI Engineer": READ_ACTIONS | {"experiment:run", "trace:read"},
+    "Evaluator": READ_ACTIONS | {"experiment:run"},
+    "Employee": READ_ACTIONS,
 }
 
 
@@ -33,7 +42,13 @@ def check_authorization(principal: Principal, action: str, resource: Resource) -
         return False, "tenant_denied"
     if _value(resource, "workspace_organization_id") != principal.organization_id:
         return False, "workspace_denied"
-    if action == "document:read":
+    if action in READ_ACTIONS | WRITE_ACTIONS | {"document:access:manage"}:
+        if (
+            action in READ_ACTIONS | WRITE_ACTIONS
+            and action != "document:archive"
+            and _value(resource, "archived")
+        ):
+            return False, "archived"
         classification = _value(resource, "classification")
         if classification not in {"internal", "confidential"}:
             return False, "classification_denied"
@@ -45,6 +60,9 @@ def check_authorization(principal: Principal, action: str, resource: Resource) -
             return False, "department_denied"
         if projects and not projects.intersection(principal.projects):
             return False, "project_denied"
+        if action != "document:access:manage" and _value(resource, "restricted_access"):
+            if principal.user_id not in (_value(resource, "granted_users") or ()):
+                return False, "grant_denied"
     return True, "allowed"
 
 

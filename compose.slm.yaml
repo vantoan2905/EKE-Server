@@ -1,8 +1,10 @@
 services:
   api:
-    environment:
+    environment: &slm-environment
       OCR_SLM_BASE_URL: http://slm:8080/v1
       OCR_SLM_MODEL: ${OCR_SLM_MODEL:-${OCR_SLM_REPO:-Qwen/Qwen3-1.7B-GGUF:Q8_0}}
+  worker:
+    environment: *slm-environment
   slm:
     image: ghcr.io/ggml-org/llama.cpp:server@sha256:b5197d09c3a2c93bd2b8348b4e9c1080975213ed101f3af1b96276f27ab9a30b
     command:

@@ -9,5 +9,7 @@ class RAGState(TypedDict, total=False):
     question: str
     principal: Principal
     top_k: int
+    document_id: str | None
+    version_id: str | None
     documents: list[Document]
     answer: str

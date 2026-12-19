@@ -9,12 +9,22 @@ from eke_ops.api.dto import HealthResponse
 from eke_ops.infrastructure.auth.guard import public
 from eke_ops.modules.authentication.controller import router as authentication_router
 from eke_ops.modules.chatbot.controller import router as chatbot_router
+from eke_ops.modules.knowledge.access_controller import router as document_access_router
 from eke_ops.modules.knowledge.controller import router as knowledge_router
+from eke_ops.modules.knowledge.graph.controller import router as graph_router
+from eke_ops.modules.knowledge.library_controller import router as library_router
+from eke_ops.modules.knowledge.version_controller import router as version_router
 from eke_ops.modules.ocr.controller import router as ocr_router
+from eke_ops.modules.users.membership_controller import router as membership_router
 
 router = APIRouter()
 router.include_router(authentication_router)
 router.include_router(knowledge_router)
+router.include_router(document_access_router)
+router.include_router(library_router)
+router.include_router(version_router)
+router.include_router(graph_router)
+router.include_router(membership_router)
 router.include_router(ocr_router)
 router.include_router(chatbot_router)
 

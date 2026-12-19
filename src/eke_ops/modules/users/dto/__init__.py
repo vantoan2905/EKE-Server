@@ -1,0 +1,1 @@
+"""Document identity administration contracts."""

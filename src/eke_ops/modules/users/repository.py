@@ -1,9 +1,10 @@
 """Persistence for the server-assigned document identity."""
 
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from eke_ops.infrastructure.database.models import User
+from eke_ops.infrastructure.database.models import Account, User
 from eke_ops.modules.identity.policy import Principal
 
 
@@ -22,4 +23,19 @@ class UserRepository:
                 role=user.role,
                 departments=frozenset(user.departments),
                 projects=frozenset(user.projects),
+            )
+
+    def find_linked_principal(self, user_id: str) -> Principal | None:
+        with Session(self.engine) as session:
+            user = session.scalar(
+                select(User).join(Account, Account.user_id == User.id).where(User.id == user_id)
+            )
+            if user is None:
+                return None
+            return Principal(
+                user.id,
+                user.organization_id,
+                user.role,
+                frozenset(user.departments),
+                frozenset(user.projects),
             )

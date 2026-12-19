@@ -31,6 +31,9 @@ class Settings:
         self.ocr_markdown_engine = values.get("OCR_MARKDOWN_ENGINE", "mock")
         self.ocr_slm_base_url = values.get("OCR_SLM_BASE_URL", "").strip()
         self.ocr_slm_model = values.get("OCR_SLM_MODEL", "Qwen/Qwen3-1.7B-GGUF:Q8_0").strip()
+        self.neo4j_url = values.get("NEO4J_URL", "").strip()
+        self.neo4j_user = values.get("NEO4J_USER", "neo4j")
+        self.neo4j_password = values.get("NEO4J_PASSWORD", "")
 
     def listener(self) -> tuple[str, int]:
         """Validate the listener only when this process starts its own HTTP server."""

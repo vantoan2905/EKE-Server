@@ -1,24 +1,36 @@
 """Wire one application's adapters and services into FastAPI dependencies."""
 
+from contextlib import contextmanager
 from functools import cached_property, partial
 from pathlib import Path
 
 from eke_sdk import ProviderUnavailableError, get_ocr_modes
 from fastapi import HTTPException, Request
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from eke_ops.core.config import BACKEND_ENV_FILE, Settings
 from eke_ops.infrastructure.auth.guard import SessionGuard
 from eke_ops.infrastructure.auth.reset_delivery import DemoResetDelivery
+from eke_ops.infrastructure.inference.local_chat_model import LocalChatModel
+from eke_ops.modules.agents.rag.generation import chat_model_generator
 from eke_ops.modules.authentication.repository import AccountRepository
 from eke_ops.modules.authentication.service import AuthenticationService
 from eke_ops.modules.chatbot.answer import ExtractiveAnswer
 from eke_ops.modules.chatbot.service import ChatService
 from eke_ops.modules.identity.audit import AuditRecorder
+from eke_ops.modules.knowledge.graph.graph_service import GraphService
+from eke_ops.modules.knowledge.graph.neo4j_adapter import Neo4jGraphAdapter
+from eke_ops.modules.knowledge.library_repository import LibraryRepository
 from eke_ops.modules.knowledge.repository import open_repository
 from eke_ops.modules.knowledge.service import DocumentService
+from eke_ops.modules.knowledge.service.document_access_service import DocumentAccessService
+from eke_ops.modules.knowledge.service.document_ingestion_service import DocumentIngestionService
+from eke_ops.modules.knowledge.service.document_version_service import DocumentVersionService
+from eke_ops.modules.knowledge.service.library_service import LibraryService
 from eke_ops.modules.ocr.extraction import OCRExtractionService
 from eke_ops.modules.ocr.image_store import OCRImageStore
+from eke_ops.modules.ocr.ocr_run_store import OCRRunStore
 from eke_ops.modules.ocr.sdk import OCRClient
 from eke_ops.modules.ocr.service import (
     ImageRecognitionService,
@@ -26,8 +38,10 @@ from eke_ops.modules.ocr.service import (
     get_markdown_engine,
 )
 from eke_ops.modules.retrieval.adapters.postgres import PostgresKeywordRetriever
+from eke_ops.modules.users.membership_repository import MembershipRepository
 from eke_ops.modules.users.repository import UserRepository
 from eke_ops.modules.users.service import IdentityService
+from eke_ops.modules.users.service.membership_service import MembershipService
 
 
 class ApplicationServices:
@@ -43,13 +57,46 @@ class ApplicationServices:
         self.documents = DocumentService(
             partial(open_repository, engine), self.audit.record_decision
         )
+        self.document_access = DocumentAccessService(
+            partial(open_repository, engine), self.audit.record_decision
+        )
+        self.memberships = MembershipService(self.open_memberships, self.audit.record_decision)
         self.ocr = ImageRecognitionService(OCRClient(config.ocr_language).recognize)
         self.ocr_images = OCRImageStore(engine)
+        self.ocr_runs = OCRRunStore(engine)
         self.ocr_extraction = (
             OCRExtractionService(config.ocr_slm_base_url, config.ocr_slm_model)
             if config.ocr_slm_base_url and config.ocr_slm_model
             else None
         )
+        self.library = LibraryService(
+            self.open_library, self.audit.record_decision, config.ocr_markdown_engine, self.ocr_runs
+        )
+        self.versions = DocumentVersionService(
+            self.open_library, self.audit.record_decision, config.ocr_markdown_engine
+        )
+        graph_projection = (
+            Neo4jGraphAdapter(config.neo4j_url, config.neo4j_user, config.neo4j_password)
+            if config.neo4j_url
+            else None
+        )
+        self.graph = GraphService(self.open_library, self.audit.record_decision, graph_projection)
+        self.ingestion = DocumentIngestionService(
+            self.open_library,
+            self.users.find_linked_principal,
+            config.ocr_language,
+            self.ocr_extraction,
+        )
+
+    @contextmanager
+    def open_memberships(self):
+        with Session(self.engine) as session, session.begin():
+            yield MembershipRepository(session)
+
+    @contextmanager
+    def open_library(self):
+        with Session(self.engine) as session, session.begin():
+            yield LibraryRepository(session)
 
     def authentication(self) -> AuthenticationService:
         delivery = None
@@ -67,14 +114,29 @@ class ApplicationServices:
 
     @cached_property
     def chat(self) -> ChatService:
+        retriever = PostgresKeywordRetriever(self.engine)
+        generator = None
+        if self.ocr_extraction:
+            generator = chat_model_generator(
+                LocalChatModel(
+                    base_url=self.config.ocr_slm_base_url, model=self.config.ocr_slm_model
+                )
+            )
+
+        def verify(principal, response) -> bool:
+            current = self.users.find_principal(principal.user_id)
+            return bool(current and retriever.validate_citations(current, response.citations))
+
         return ChatService(
-            ExtractiveAnswer(PostgresKeywordRetriever(self.engine)), self.audit.record_decision
+            ExtractiveAnswer(retriever, generator), self.audit.record_decision, verify
         )
 
     def markdown(self, engine: str | None = None) -> MarkdownService:
         mode = engine if engine is not None else self.config.ocr_markdown_engine
         return MarkdownService(
-            get_markdown_engine(mode, self.config.ocr_language), save_images=self.ocr_images.save
+            get_markdown_engine(mode, self.config.ocr_language),
+            save_images=self.ocr_images.save,
+            save_run=self.ocr_runs.save,
         )
 
 
@@ -93,6 +155,22 @@ def get_identity_service(request: Request) -> IdentityService:
 
 def get_document_service(request: Request) -> DocumentService:
     return get_services(request).documents
+
+
+def get_document_access_service(request: Request) -> DocumentAccessService:
+    return get_services(request).document_access
+
+
+def get_membership_service(request: Request) -> MembershipService:
+    return get_services(request).memberships
+
+
+def get_library_service(request: Request) -> LibraryService:
+    return get_services(request).library
+
+
+def get_version_service(request: Request) -> DocumentVersionService:
+    return get_services(request).versions
 
 
 def get_chat_service(request: Request) -> ChatService:
