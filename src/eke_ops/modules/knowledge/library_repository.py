@@ -64,6 +64,16 @@ class LibraryRepository(DocumentRepository):
             filters.append(or_(Document.title.icontains(term, autoescape=True), text_match))
         if query.document_type:
             filters.append(Document.document_type == query.document_type)
+        if query.media_type:
+            filters.append(
+                select(DocumentArtifact.id)
+                .where(
+                    DocumentArtifact.version_id == Document.current_version_id,
+                    DocumentArtifact.kind == "original",
+                    DocumentArtifact.media_type == query.media_type,
+                )
+                .exists()
+            )
         if query.tag:
             filters.append(Document.tags.any_() == query.tag)
         if query.workspace_id:

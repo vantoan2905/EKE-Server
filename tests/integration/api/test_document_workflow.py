@@ -261,6 +261,12 @@ def test_authorized_library_version_chat_and_graph():
             )
             assert filtered.status_code == 200, filtered.text
             assert filtered.json()["total"] == 1
+            for media_type, count in [("application/pdf", 1), ("image/png", 0)]:
+                by_format = client.post(
+                    "/documents/search", headers=reader, json={"media_type": media_type}
+                )
+                assert by_format.status_code == 200, by_format.text
+                assert by_format.json()["total"] == count
             with engine.begin() as connection:
                 connection.execute(
                     text("DELETE FROM eke_dev.documents WHERE id=:id"), {"id": unrelated_id}
