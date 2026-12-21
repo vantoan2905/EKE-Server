@@ -327,6 +327,32 @@ extracted data in automated business operations.
 
 `POST /api/v1/chat/ask` accepts `{"question": "...", "top_k": 5}` and requires a bearer token linked to a server-assigned document identity. PostgreSQL keyword retrieval applies the existing role, organization, workspace, classification, department and project policy before selecting chunk text. The response contains an answer, citations and `answer_mode`. No matching authorized evidence produces an explicit abstention. Search audit events contain no question or document text.
 
+### ChatGPT via OpenAI
+
+Set the following variables in the private backend `.env` to use the OpenAI
+[Responses API](https://developers.openai.com/api/docs/guides/text) as the default
+answer provider.
+
+```dotenv
+CHAT_DEFAULT_MODE=openai
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-6.1-terra
+OPENAI_REASONING_EFFORT=low
+```
+
+Fill `OPENAI_API_KEY` locally with your project API key. Keep it in the
+backend environment. The repository ignores `.env` and the UI never receives the key.
+Choose a model available to the API project. Clear `OPENAI_REASONING_EFFORT` when
+using a model without the reasoning effort parameter. Recreate the API container
+after changing its environment.
+
+Clients can override the configured default with `mode: "openai"`,
+`mode: "slm"` or `mode: "extractive"`. OpenAI mode sends the question and
+only the retrieved authorized excerpts to the external model with response
+storage disabled. The same citation validation and access recheck apply to
+generated answers. Billing and data handling follow the OpenAI API project.
+The local OCR and SLM extraction settings remain independent of chat.
+
 The LangGraph workflow in `modules/agents/rag/workflow.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
 
 For a different deployment, `build_rag_graph` accepts a trusted LangChain `Runnable` as its generator; `chat_model_generator(model)` adapts a configured LangChain chat model. The repository does not configure a model or make external model calls by default. Model-generated answers can still be incorrect or susceptible to instructions in source documents; validate claims and citations independently. Sending evidence to a provider or enabling tracing can transmit document contents, so configure those integrations only for authorized destinations.

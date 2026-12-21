@@ -31,6 +31,12 @@ class Settings:
         self.ocr_markdown_engine = values.get("OCR_MARKDOWN_ENGINE", "mock")
         self.ocr_slm_base_url = values.get("OCR_SLM_BASE_URL", "").strip()
         self.ocr_slm_model = values.get("OCR_SLM_MODEL", "Qwen/Qwen3-1.7B-GGUF:Q8_0").strip()
+        self.openai_api_key = values.get("OPENAI_API_KEY", "").strip()
+        self.openai_model = values.get("OPENAI_MODEL", "gpt-6.1-terra").strip()
+        self.openai_reasoning_effort = values.get("OPENAI_REASONING_EFFORT", "").strip()
+        self.chat_default_mode = values.get("CHAT_DEFAULT_MODE", "extractive").strip().lower()
+        if self.chat_default_mode not in {"extractive", "slm", "openai"}:
+            raise ValueError("CHAT_DEFAULT_MODE must be extractive, slm, or openai")
         self.neo4j_url = values.get("NEO4J_URL", "").strip()
         self.neo4j_user = values.get("NEO4J_USER", "neo4j")
         self.neo4j_password = values.get("NEO4J_PASSWORD", "")

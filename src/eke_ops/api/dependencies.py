@@ -13,6 +13,7 @@ from eke_ops.core.config import BACKEND_ENV_FILE, Settings
 from eke_ops.infrastructure.auth.guard import SessionGuard
 from eke_ops.infrastructure.auth.reset_delivery import DemoResetDelivery
 from eke_ops.infrastructure.inference.local_chat_model import LocalChatModel
+from eke_ops.infrastructure.inference.openai_chat_model import OpenAIChatModel
 from eke_ops.modules.agents.rag.generation import chat_model_generator
 from eke_ops.modules.authentication.repository import AccountRepository
 from eke_ops.modules.authentication.service import AuthenticationService
@@ -122,13 +123,29 @@ class ApplicationServices:
                     base_url=self.config.ocr_slm_base_url, model=self.config.ocr_slm_model
                 )
             )
+        openai_generator = None
+        if self.config.openai_api_key and self.config.openai_model:
+            openai_generator = chat_model_generator(
+                OpenAIChatModel(
+                    api_key=self.config.openai_api_key,
+                    model=self.config.openai_model,
+                    reasoning_effort=self.config.openai_reasoning_effort,
+                )
+            )
 
         def verify(principal, response) -> bool:
             current = self.users.find_principal(principal.user_id)
             return bool(current and retriever.validate_citations(current, response.citations))
 
         return ChatService(
-            ExtractiveAnswer(retriever, generator), self.audit.record_decision, verify
+            ExtractiveAnswer(
+                retriever,
+                generator,
+                openai_generator=openai_generator,
+                default_mode=self.config.chat_default_mode,
+            ),
+            self.audit.record_decision,
+            verify,
         )
 
     def markdown(self, engine: str | None = None) -> MarkdownService:
