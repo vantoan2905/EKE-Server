@@ -7,7 +7,7 @@ from eke_ops.modules.identity.dto import DocumentScope
 from eke_ops.modules.identity.policy import (
     AuthorizationDenied,
     Principal,
-    check_authorization,
+    require_authorization,
 )
 from eke_ops.modules.identity.ports import AuditDecision
 
@@ -25,10 +25,11 @@ class ChatService:
 
     def ask(self, principal: Principal, request: AskRequest) -> AskResponse:
         scope = DocumentScope(principal.organization_id, principal.organization_id)
-        allowed, reason = check_authorization(principal, "document:read", scope)
-        if not allowed:
-            self.audit(principal, "document:read", "search", None, False, reason)
-            raise AuthorizationDenied(reason)
+        try:
+            require_authorization(principal, "document:read", scope)
+        except AuthorizationDenied as exc:
+            self.audit(principal, "document:read", "search", None, False, exc.reason)
+            raise
         response = self.answer(principal, request)
         if self.verify and not self.verify(principal, response):
             self.audit(principal, "document:read", "search", None, False, "access_changed")

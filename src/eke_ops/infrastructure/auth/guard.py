@@ -20,6 +20,10 @@ def public[F: Callable](endpoint: F) -> F:
     return endpoint
 
 
+def is_public(endpoint: object) -> bool:
+    return getattr(endpoint, "__public__", False) is True
+
+
 def unauthorized(detail: str) -> HTTPException:
     return HTTPException(status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"})
 
@@ -53,7 +57,7 @@ class SessionGuard:
 def authenticate(
     request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)]
 ) -> None:
-    if getattr(request.scope.get("endpoint"), "__public__", False):
+    if is_public(request.scope.get("endpoint")):
         return
     if credentials is None:
         raise unauthorized("bearer token required")

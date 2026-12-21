@@ -66,6 +66,13 @@ def check_authorization(principal: Principal, action: str, resource: Resource) -
     return True, "allowed"
 
 
+def require_authorization(principal: Principal, action: str, resource: Resource) -> None:
+    """Raise the policy denial before an operation can access the resource."""
+    allowed, reason = check_authorization(principal, action, resource)
+    if not allowed:
+        raise AuthorizationDenied(reason)
+
+
 def authorize[**P, R](
     action: str,
 ) -> Callable[
@@ -81,9 +88,7 @@ def authorize[**P, R](
         def wrapper(
             principal: Principal, resource: Resource, *args: P.args, **kwargs: P.kwargs
         ) -> R:
-            allowed, reason = check_authorization(principal, action, resource)
-            if not allowed:
-                raise AuthorizationDenied(reason)
+            require_authorization(principal, action, resource)
             return func(principal, resource, *args, **kwargs)
 
         return wrapper

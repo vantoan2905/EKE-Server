@@ -6,7 +6,7 @@ from eke_ops.modules.identity.policy import (
     ROLE_PERMISSIONS,
     AuthorizationDenied,
     Principal,
-    check_authorization,
+    require_authorization,
 )
 from eke_ops.modules.identity.ports import AuditDecision
 from eke_ops.modules.users.dto.identity_response import IdentityResponse
@@ -42,20 +42,21 @@ class MembershipService:
         self, principal: Principal, organization_id: str, settings: MembershipSettings | None = None
     ) -> None:
         action = "identity:membership:manage"
-        allowed, reason = check_authorization(
-            principal, action, DocumentScope(organization_id, organization_id)
-        )
-        if settings and allowed:
-            if settings.role == "Platform Admin" and principal.role != "Platform Admin":
-                allowed, reason = False, "role_denied"
-            if (
-                not set(settings.departments) <= principal.departments
-                or not set(settings.projects) <= principal.projects
-            ):
-                allowed, reason = False, "scope_denied"
-        if not allowed:
-            self.audit(principal, action, "organization", organization_id, False, reason)
-            raise AuthorizationDenied(reason)
+        try:
+            require_authorization(
+                principal, action, DocumentScope(organization_id, organization_id)
+            )
+            if settings:
+                if (
+                    not set(settings.departments) <= principal.departments
+                    or not set(settings.projects) <= principal.projects
+                ):
+                    raise AuthorizationDenied("scope_denied")
+                if settings.role == "Platform Admin" and principal.role != "Platform Admin":
+                    raise AuthorizationDenied("role_denied")
+        except AuthorizationDenied as exc:
+            self.audit(principal, action, "organization", organization_id, False, exc.reason)
+            raise
 
     def list(self, principal: Principal, organization_id: str) -> list[MemberResponse]:
         self._require(principal, organization_id)

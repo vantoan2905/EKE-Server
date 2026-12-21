@@ -3,7 +3,12 @@
 from hashlib import sha256
 
 from eke_ops.modules.identity.dto import DocumentScope
-from eke_ops.modules.identity.policy import AuthorizationDenied, Principal, check_authorization
+from eke_ops.modules.identity.policy import (
+    AuthorizationDenied,
+    Principal,
+    check_authorization,
+    require_authorization,
+)
 from eke_ops.modules.identity.ports import AuditDecision
 from eke_ops.modules.knowledge.library_ports import OpenLibrary
 from eke_ops.modules.knowledge.service.library_access import require_current_principal
@@ -43,10 +48,11 @@ class GraphService:
 
     def explore(self, principal: Principal, query: str = "", limit: int = 60) -> GraphResult:
         scope = DocumentScope(principal.organization_id, principal.organization_id)
-        allowed, reason = check_authorization(principal, "graph:read", scope)
-        if not allowed:
-            self.audit(principal, "graph:read", "graph", None, False, reason)
-            raise AuthorizationDenied(reason)
+        try:
+            require_authorization(principal, "graph:read", scope)
+        except AuthorizationDenied as exc:
+            self.audit(principal, "graph:read", "graph", None, False, exc.reason)
+            raise
         nodes: dict[str, GraphNode] = {}
         edges: list[GraphEdge] = []
         term = query.strip().casefold()
