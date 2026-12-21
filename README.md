@@ -70,6 +70,29 @@ The current API is version 1, exposed under `/api/v1` (for example, `POST /api/v
 
 Version-specific routes live in `src/eke_ops/api/v1/`. A future version can define its own router under `api/v2/` and be registered separately; no v2 API is available yet. Clients should use the versioned paths for new integrations.
 
+### Route security
+
+The application checks the bearer session for every API route by default. Use
+`@public` from `eke_ops.infrastructure.auth.guard` on an endpoint that deliberately
+accepts unauthenticated requests, such as login or health.
+
+```python
+@router.get("/example")
+def example():
+    return {"ok": True}
+
+@router.get("/public-example")
+@public
+def public_example():
+    return {"ok": True}
+```
+
+The global dependency also applies organization-level route policies declared
+in `src/eke_ops/api/authorization.py` before calling controllers. Document
+services enforce resource-level permissions and audit access to individual
+documents and revisions. Account-only APIs such as OCR and session management
+require a valid session even when the account has no document membership.
+
 ## Run locally
 
 All backend and future agent environment settings belong in the single `EKE-Server/.env` file. The application resolves that file from the backend project root regardless of the working directory; environment variables still take precedence.
