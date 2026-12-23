@@ -13,6 +13,7 @@ from eke_ops.modules.identity.dto import DocumentScope
 from eke_ops.modules.identity.policy import AuthorizationDenied, require_authorization
 from eke_ops.modules.knowledge.controller import DocumentController
 from eke_ops.modules.knowledge.graph.controller import GraphController
+from eke_ops.modules.retrieval.controller import SearchController
 from eke_ops.modules.users.controller import get_demo_principal
 from eke_ops.modules.users.membership_controller import MembershipController
 from eke_ops.modules.users.service import IdentityService
@@ -30,6 +31,7 @@ EXPERIMENT_POLICY = RoutePolicy("experiment:run", "experiment", "experiment acce
 # Resource-specific checks remain in the services that load the corresponding resource.
 ROUTE_POLICIES = {
     ChatController.ask: RoutePolicy("document:read", "search", "document search denied"),
+    SearchController.search: RoutePolicy("document:read", "search", "document search denied"),
     DocumentController.list_documents: RoutePolicy(
         "document:read", "document_list", "document listing denied"
     ),

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import replace
 
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal, check_authorization
@@ -10,9 +11,15 @@ from .document_not_found import DocumentNotFound
 
 
 class DocumentAccessService:
-    def __init__(self, open_documents: OpenDocuments, audit: AuditDecision) -> None:
+    def __init__(
+        self,
+        open_documents: OpenDocuments,
+        audit: AuditDecision,
+        on_change: Callable[[str], None] | None = None,
+    ) -> None:
         self.open_documents = open_documents
         self.audit = audit
+        self.on_change = on_change or (lambda _document_id: None)
 
     def _require(
         self, principal: Principal, document: DocumentAccess | None, document_id: str
@@ -84,4 +91,5 @@ class DocumentAccessService:
                 raise AuthorizationDenied("grant_denied")
             repo.replace_access(document_id, settings)
         self.audit(principal, "document:access:manage", "document", document_id, True, "updated")
+        self.on_change(document_id)
         return settings

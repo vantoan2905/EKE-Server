@@ -23,12 +23,14 @@ dependencies = [
 [project.scripts]
 eke-ops = "eke_ops:main"
 eke-ops-eval = "eke_ops.modules.experiments.cli:main"
+eke-ops-index = "eke_ops.modules.retrieval.cli:main"
 
 [project.optional-dependencies]
 gpu = [
     "eke-ocr-local[mineru-gpu]>=0.1,<0.2",
 ]
 paddle = ["eke-ocr-local[paddle]>=0.1,<0.2"]
+embeddings = ["fastembed>=0.7,<1"]
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]

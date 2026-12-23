@@ -8,6 +8,7 @@ class ConfigurationResponse(BaseModel):
     retriever: str
     top_k: int
     answer_mode: str
+    options: dict
 
     @classmethod
     def of(cls, record: ConfigurationRecord) -> "ConfigurationResponse":
@@ -16,4 +17,5 @@ class ConfigurationResponse(BaseModel):
             retriever=record.retriever,
             top_k=record.top_k,
             answer_mode=record.answer_mode,
+            options=record.options,
         )

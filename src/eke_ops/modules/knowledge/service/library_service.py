@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import BinaryIO
 
 from eke_ops.modules.identity.dto import DocumentScope
@@ -24,11 +25,13 @@ class LibraryService:
         audit: AuditDecision,
         default_engine: str,
         runs: OCRRunStore | None = None,
+        on_change: Callable[[str], None] | None = None,
     ) -> None:
         self.open_library = open_library
         self.audit = audit
         self.default_engine = default_engine
         self.runs = runs
+        self.on_change = on_change or (lambda _document_id: None)
 
     def search(self, principal: Principal, query: LibraryQuery) -> LibraryPage:
         with self.open_library() as repo:
@@ -142,3 +145,4 @@ class LibraryService:
             )
             repo.archive(document_id)
         self.audit(principal, "document:archive", "document", document_id, True, "archived")
+        self.on_change(document_id)

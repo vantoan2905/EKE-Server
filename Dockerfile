@@ -14,9 +14,11 @@ COPY EKE-Lib-local/LICENSE EKE-Lib-local/pyproject.toml EKE-Lib-local/README.md 
 COPY EKE-Lib-local/src /workspace/EKE-Lib-local/src
 ARG MINERU_GPU=0
 ARG OCR_ENABLE_PADDLE=0
+ARG EMBEDDINGS=0
 RUN --mount=type=cache,target=/root/.cache/uv \
     set -- --locked --no-dev; \
     if [ "$MINERU_GPU" = 1 ]; then set -- "$@" --extra gpu; fi; \
     if [ "$OCR_ENABLE_PADDLE" = 1 ]; then set -- "$@" --extra paddle; fi; \
+    if [ "$EMBEDDINGS" = 1 ]; then set -- "$@" --extra embeddings; fi; \
     uv sync "$@"
 CMD ["uvicorn", "eke_ops.main:app"]

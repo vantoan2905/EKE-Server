@@ -100,7 +100,7 @@ def runner(store, retriever):
         store,
         USERS.get,
         lambda principal: READABLE.get(principal.user_id, frozenset()),
-        {"keyword": lambda: retriever},
+        {"keyword": lambda options: retriever},
         lambda retriever, mode: ExtractiveAnswer(retriever, default_mode=mode),
         lambda: "test",
         clock=lambda: next(ticks) / 1000,

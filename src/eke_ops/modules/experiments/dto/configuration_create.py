@@ -10,8 +10,10 @@ class ConfigurationCreate(BaseModel):
     retriever: Literal["keyword", "dense", "hybrid"]
     top_k: int = Field(default=3, ge=1, le=20)
     answer_mode: Literal["extractive", "slm", "openai"] = "extractive"
+    dense_min_score: float | None = Field(default=None, ge=-1, le=1)
 
     def record(self) -> ConfigurationRecord:
-        return ConfigurationRecord(
-            self.id or "", self.retriever, self.top_k, {"answer_mode": self.answer_mode}
-        )
+        options: dict = {"answer_mode": self.answer_mode}
+        if self.dense_min_score is not None:
+            options["dense_min_score"] = self.dense_min_score
+        return ConfigurationRecord(self.id or "", self.retriever, self.top_k, options)

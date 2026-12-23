@@ -40,6 +40,25 @@ class Settings:
         self.neo4j_url = values.get("NEO4J_URL", "").strip()
         self.neo4j_user = values.get("NEO4J_USER", "neo4j")
         self.neo4j_password = values.get("NEO4J_PASSWORD", "")
+        self.qdrant_url = values.get("QDRANT_URL", "").strip()
+        self.qdrant_api_key = values.get("QDRANT_API_KEY", "").strip()
+        self.qdrant_collection_prefix = values.get("QDRANT_COLLECTION_PREFIX", "eke_chunks").strip()
+        self.embedding_provider = values.get("EMBEDDING_PROVIDER", "fastembed").strip().lower()
+        if self.embedding_provider not in {"fastembed", "openai", "hashing"}:
+            raise ValueError("EMBEDDING_PROVIDER must be fastembed, openai, or hashing")
+        self.embedding_model = values.get("EMBEDDING_MODEL", "").strip()
+        self.embedding_cache_dir = values.get("FASTEMBED_CACHE_PATH", "").strip()
+        try:
+            self.dense_min_score = float(values.get("DENSE_MIN_SCORE", "0") or 0)
+        except ValueError:
+            raise ValueError("DENSE_MIN_SCORE must be a number") from None
+        self.search_default_retriever = (
+            values.get("SEARCH_DEFAULT_RETRIEVER", "keyword").strip().lower()
+        )
+        if self.search_default_retriever not in {"keyword", "dense", "hybrid"}:
+            raise ValueError("SEARCH_DEFAULT_RETRIEVER must be keyword, dense, or hybrid")
+        if self.search_default_retriever != "keyword" and not self.qdrant_url:
+            raise ValueError("Set QDRANT_URL to use dense or hybrid retrieval")
 
     def listener(self) -> tuple[str, int]:
         """Validate the listener only when this process starts its own HTTP server."""

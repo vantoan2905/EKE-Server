@@ -47,7 +47,7 @@ class ExperimentRunner:
         store: ExperimentStore,
         find_principal: Callable[[str], Principal | None],
         readable_chunks: Callable[[Principal], frozenset[str]],
-        retrievers: Mapping[str, Callable[[], Retriever]],
+        retrievers: Mapping[str, Callable[[dict], Retriever]],
         answerer: AnswererFactory,
         code_version: Callable[[], str],
         clock: Callable[[], float] = time.perf_counter,
@@ -106,7 +106,7 @@ class ExperimentRunner:
             create_retriever = self.retrievers.get(configuration.retriever)
             if create_retriever is None:
                 raise RunFailed(f"retriever_unavailable:{configuration.retriever}")
-            retriever = RecordingRetriever(create_retriever())
+            retriever = RecordingRetriever(create_retriever(configuration.options))
             answer = self.answerer(retriever, configuration.answer_mode)
             scores: list[CaseScore] = []
             errors = 0

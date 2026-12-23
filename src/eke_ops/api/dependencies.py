@@ -1,5 +1,6 @@
 """Wire one application's adapters and services into FastAPI dependencies."""
 
+import logging
 from contextlib import contextmanager
 from functools import cached_property, partial
 from pathlib import Path
@@ -42,7 +43,15 @@ from eke_ops.modules.ocr.service import (
     MarkdownService,
     get_markdown_engine,
 )
+from eke_ops.modules.retrieval.adapters.authorized_scope import load_authorized_hits
+from eke_ops.modules.retrieval.adapters.dense import DenseRetriever
+from eke_ops.modules.retrieval.adapters.hybrid import HybridRetriever
 from eke_ops.modules.retrieval.adapters.postgres import PostgresKeywordRetriever
+from eke_ops.modules.retrieval.adapters.qdrant_index import QdrantIndex
+from eke_ops.modules.retrieval.embedders import create_embedder
+from eke_ops.modules.retrieval.indexer import ChunkIndexer
+from eke_ops.modules.retrieval.ports import Retriever
+from eke_ops.modules.retrieval.service import SearchService
 from eke_ops.modules.users.membership_repository import MembershipRepository
 from eke_ops.modules.users.repository import UserRepository
 from eke_ops.modules.users.service import IdentityService
@@ -63,7 +72,7 @@ class ApplicationServices:
             partial(open_repository, engine), self.audit.record_decision
         )
         self.document_access = DocumentAccessService(
-            partial(open_repository, engine), self.audit.record_decision
+            partial(open_repository, engine), self.audit.record_decision, self.document_changed
         )
         self.memberships = MembershipService(self.open_memberships, self.audit.record_decision)
         self.ocr = ImageRecognitionService(OCRClient(config.ocr_language).recognize)
@@ -75,10 +84,17 @@ class ApplicationServices:
             else None
         )
         self.library = LibraryService(
-            self.open_library, self.audit.record_decision, config.ocr_markdown_engine, self.ocr_runs
+            self.open_library,
+            self.audit.record_decision,
+            config.ocr_markdown_engine,
+            self.ocr_runs,
+            self.document_changed,
         )
         self.versions = DocumentVersionService(
-            self.open_library, self.audit.record_decision, config.ocr_markdown_engine
+            self.open_library,
+            self.audit.record_decision,
+            config.ocr_markdown_engine,
+            self.document_changed,
         )
         graph_projection = (
             Neo4jGraphAdapter(config.neo4j_url, config.neo4j_user, config.neo4j_password)
@@ -117,6 +133,74 @@ class ApplicationServices:
             deliver_reset=delivery,
         )
 
+    @property
+    def dense_enabled(self) -> bool:
+        return bool(self.config.qdrant_url)
+
+    @cached_property
+    def embedder(self):
+        return create_embedder(
+            self.config.embedding_provider,
+            self.config.embedding_model,
+            api_key=self.config.openai_api_key,
+            cache_dir=self.config.embedding_cache_dir,
+        )
+
+    @cached_property
+    def vector_index(self) -> QdrantIndex:
+        return QdrantIndex(
+            self.config.qdrant_url,
+            self.embedder.name,
+            self.embedder.dimension,
+            api_key=self.config.qdrant_api_key,
+            prefix=self.config.qdrant_collection_prefix,
+        )
+
+    @cached_property
+    def indexer(self) -> ChunkIndexer:
+        return ChunkIndexer(self.engine, self.embedder, self.vector_index)
+
+    @cached_property
+    def retrievers(self) -> dict[str, Retriever]:
+        keyword = PostgresKeywordRetriever(self.engine)
+        if not self.dense_enabled:
+            return {"keyword": keyword}
+        dense = DenseRetriever(
+            self.embedder,
+            self.vector_index,
+            partial(load_authorized_hits, self.engine),
+            keyword,
+            min_score=self.config.dense_min_score,
+        )
+        return {"keyword": keyword, "dense": dense, "hybrid": HybridRetriever(keyword, dense)}
+
+    def configured_retriever(self, name: str, options: dict | None = None) -> Retriever:
+        retriever = self.retrievers[name]
+        min_score = (options or {}).get("dense_min_score")
+        if min_score is not None and name in {"dense", "hybrid"}:
+            return retriever.with_min_score(float(min_score))
+        return retriever
+
+    def document_changed(self, document_id: str) -> None:
+        """Resync the vector index after a commit; failures leave it for a rebuild."""
+        if not self.dense_enabled:
+            return
+        try:
+            self.indexer.sync_document(document_id)
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Vector index sync failed for a document (%s); run eke-ops-index",
+                type(exc).__name__,
+            )
+
+    @cached_property
+    def search(self) -> SearchService:
+        return SearchService(
+            lambda: self.retrievers,
+            self.config.search_default_retriever,
+            self.audit.record_decision,
+        )
+
     @cached_property
     def slm_generator(self):
         if not self.ocr_extraction:
@@ -148,11 +232,12 @@ class ApplicationServices:
 
     @cached_property
     def chat(self) -> ChatService:
-        retriever = PostgresKeywordRetriever(self.engine)
+        checker = PostgresKeywordRetriever(self.engine)
+        retriever = self.retrievers[self.config.search_default_retriever]
 
         def verify(principal, response) -> bool:
             current = self.users.find_principal(principal.user_id)
-            return bool(current and retriever.validate_citations(current, response.citations))
+            return bool(current and checker.validate_citations(current, response.citations))
 
         return ChatService(self.answerer(retriever), self.audit.record_decision, verify)
 
@@ -164,8 +249,11 @@ class ApplicationServices:
             store,
             self.users.find_principal,
             readable,
-            # Dense and hybrid retrievers arrive in Phase 2; their runs fail as unavailable.
-            {"keyword": partial(PostgresKeywordRetriever, self.engine)},
+            # Built lazily so a run loads the embedding model only when it needs it.
+            {
+                name: partial(self.configured_retriever, name)
+                for name in (("keyword", "dense", "hybrid") if self.dense_enabled else ("keyword",))
+            },
             self.answerer,
             code_version,
         )
@@ -217,6 +305,10 @@ def get_version_service(request: Request) -> DocumentVersionService:
 
 def get_chat_service(request: Request) -> ChatService:
     return get_services(request).chat
+
+
+def get_search_service(request: Request) -> SearchService:
+    return get_services(request).search
 
 
 def get_experiment_service(request: Request) -> ExperimentService:

@@ -90,6 +90,8 @@ class ExperimentService:
             ConfigurationRecord(
                 f"{experiment_id}-"
                 + _slug(item.id or f"{item.retriever}-k{item.top_k}-{item.answer_mode}"),
+                # A generated ID omits options; give configurations that differ only
+                # in options their own IDs.
                 item.retriever,
                 item.top_k,
                 item.options,

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import BinaryIO
 
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal, check_authorization
@@ -19,11 +20,17 @@ from .version_access import revision_scope
 
 class DocumentVersionService:
     def __init__(
-        self, open_library: OpenLibrary, audit: AuditDecision, default_engine: str
+        self,
+        open_library: OpenLibrary,
+        audit: AuditDecision,
+        default_engine: str,
+        on_change: Callable[[str], None] | None = None,
     ) -> None:
         self.open_library = open_library
         self.audit = audit
         self.default_engine = default_engine
+        # Called after commit when a document's searchable text changes.
+        self.on_change = on_change or (lambda _document_id: None)
 
     def _allowed(
         self, principal: Principal, resource, version: VersionAccess, current_id: str | None
@@ -133,6 +140,7 @@ class DocumentVersionService:
                 raise ValueError("A published document must contain text")
             repo.publish(document_id, version_id)
         self.audit(principal, "document:publish", "version", version_id, True, "published")
+        self.on_change(document_id)
         return self.detail(principal, document_id, version_id)
 
     @staticmethod
@@ -158,6 +166,7 @@ class DocumentVersionService:
             new_id = repo.copy_version(document_id, version_id, principal)
             repo.publish(document_id, new_id)
         self.audit(principal, "document:publish", "version", new_id, True, "restored")
+        self.on_change(document_id)
         return self.detail(principal, document_id, new_id)
 
     def create_edit(self, principal: Principal, document_id: str, version_id: str) -> VersionDetail:

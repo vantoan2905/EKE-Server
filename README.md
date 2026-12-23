@@ -357,6 +357,66 @@ The LangGraph workflow in `modules/agents/rag/workflow.py` separates retrieval, 
 
 For a different deployment, `build_rag_graph` accepts a trusted LangChain `Runnable` as its generator; `chat_model_generator(model)` adapts a configured LangChain chat model. The repository does not configure a model or make external model calls by default. Model-generated answers can still be incorrect or susceptible to instructions in source documents; validate claims and citations independently. Sending evidence to a provider or enabling tracing can transmit document contents, so configure those integrations only for authorized destinations.
 
+## Search: keyword, dense and hybrid
+
+`POST /api/v1/search` accepts `{"query": "...", "top_k": 5, "retriever": "hybrid"}`
+and returns ranked chunks the signed-in identity may read. Each chunk comes with
+its chunk, document and version IDs for citation. It requires the same
+`document:read` permission as chat. Omit `retriever` to use
+`SEARCH_DEFAULT_RETRIEVER`, which also selects the retriever for chat. Each hit's
+`metadata` names the retriever version (`keyword-ts-1`, `dense-1` or
+`hybrid-rrf-1`) and the ranking details, such as fused ranks and the embedding
+model.
+
+| Retriever | How it ranks |
+| --- | --- |
+| `keyword` | PostgreSQL full-text search over authorized current versions |
+| `dense` | Cosine similarity in Qdrant, then a PostgreSQL recheck of every candidate |
+| `hybrid` | Reciprocal rank fusion (k = 60) of keyword and dense candidates |
+
+**Access control.** Qdrant stores each chunk's tenant, classification,
+departments, projects, grants and archive flag. The query filter mirrors the
+read policy, so candidates are narrowed inside the index. Every candidate is
+then reloaded from PostgreSQL under the same policy that keyword search uses.
+A stale or wrong index entry can lose recall, but it cannot return text the
+user may not read. An integration test inserts such a poisoned entry and checks
+that it is dropped. Document- and version-scoped requests use keyword search,
+because the index holds current versions only.
+
+**Indexing.** The index is a projection that can be rebuilt from PostgreSQL. After a
+version is published or restored, its access settings change, or the document is
+archived, the API re-embeds that document and replaces its points. Repeating a
+sync leaves the same points. If a sync fails, the API logs a warning and the
+index can be rebuilt:
+
+```bash
+uv run eke-ops-index                    # recreate the collection from PostgreSQL
+uv run eke-ops-index -o org-northstar   # resync one organization
+```
+
+Each embedding model has its own collection (`eke_chunks_<model>`), so vectors
+from different models never mix. Run `eke-ops-index` after loading the demo
+fixture, which writes chunks directly to PostgreSQL.
+
+**Embeddings.** Set `EMBEDDING_PROVIDER`:
+
+- `fastembed` (default): local ONNX inference with `BAAI/bge-small-en-v1.5`.
+  Chunk text stays on the server. Install it with `uv sync --extra embeddings`,
+  or build the image with `EMBEDDINGS=1`. The model downloads on first use.
+- `openai`: `text-embedding-3-small` through `OPENAI_API_KEY`. Indexing and
+  queries send text to OpenAI.
+- `hashing`: deterministic word and trigram hashing for tests and offline
+  runs. It does not capture meaning.
+
+Dense search always finds nearest neighbours, even for questions the corpus
+cannot answer. `DENSE_MIN_SCORE` sets a cosine floor so those questions can
+abstain. An experiment configuration can override it with `dense_min_score`.
+The right floor depends on the model, so tune it with `eke-ops-eval`.
+
+To run Qdrant locally, start the stack with the `EKE-Infra/compose.qdrant.yaml`
+overlay. It runs Qdrant, builds the API with fastembed, caches models in a
+volume and sets `QDRANT_URL` for the API and worker.
+
 ## Evaluation and experiments
 
 The `evaluation` module computes retrieval and citation metrics. The
@@ -394,9 +454,8 @@ uv run eke-ops-eval --json              # runs and per-case results as JSON
 
 The command stores each run and prints a comparison table. It exits with
 status 1 when any run reports an access violation or the dataset is invalid,
-so CI can use it as a gate. Only the `keyword` retriever is implemented
-today. Runs that use `dense` or `hybrid` are stored as failed with
-`retriever_unavailable` until Phase 2 adds those retrievers. Extractive
+so CI can use it as a gate. Runs that use `dense` or `hybrid` are stored
+as failed with `retriever_unavailable` when `QDRANT_URL` is not set. Extractive
 answers cite every retrieved chunk, so citation precision equals precision@K
 in that mode. Token counts are 0 until model usage is recorded.
 
