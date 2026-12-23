@@ -11,4 +11,6 @@ os.environ.update(
     DEMO_RESET_DIRECTORY="",
     CORS_ALLOWED_ORIGINS="",
     OCR_MARKDOWN_ENGINE="mock",
+    CHAT_DEFAULT_MODE="extractive",
+    OPENAI_API_KEY="",
 )

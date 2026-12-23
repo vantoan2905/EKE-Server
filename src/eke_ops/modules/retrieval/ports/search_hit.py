@@ -11,3 +11,5 @@ class SearchHit:
     score: float
     version_id: str | None = None
     source_locations: list[dict] = field(default_factory=list)
+    # Retriever name and version plus ranking details, such as fused ranks.
+    metadata: dict = field(default_factory=dict)

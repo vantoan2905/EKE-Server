@@ -5,16 +5,30 @@ services:
       dockerfile: EKE-Server/Dockerfile
       args:
         OCR_ENABLE_PADDLE: ${OCR_ENABLE_PADDLE:-0}
-    environment:
+        EMBEDDINGS: ${EMBEDDINGS:-0}
+    environment: &backend-environment
       UVICORN_HOST: ${API_CONTAINER_HOST:?Set API_CONTAINER_HOST in .env}
       UVICORN_PORT: ${API_CONTAINER_PORT:?Set API_CONTAINER_PORT in .env}
       OCR_MARKDOWN_ENGINE: ${OCR_MARKDOWN_ENGINE:-mock}
       OCR_LANGUAGE: ${OCR_LANGUAGE:-eng}
       OCR_SLM_BASE_URL: ${OCR_SLM_BASE_URL:-}
       OCR_SLM_MODEL: ${OCR_SLM_MODEL:-Qwen/Qwen3-1.7B-GGUF:Q8_0}
+      CHAT_DEFAULT_MODE: ${CHAT_DEFAULT_MODE:-extractive}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-terra}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-}
       NEO4J_URL: ${NEO4J_URL:-}
       NEO4J_USER: ${NEO4J_USER:-neo4j}
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+      QDRANT_URL: ${QDRANT_URL:-}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      QDRANT_COLLECTION_PREFIX: ${QDRANT_COLLECTION_PREFIX:-eke_chunks}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-fastembed}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      FASTEMBED_CACHE_PATH: ${FASTEMBED_CACHE_PATH:-}
+      DENSE_MIN_SCORE: ${DENSE_MIN_SCORE:-0}
+      SEARCH_DEFAULT_RETRIEVER: ${SEARCH_DEFAULT_RETRIEVER:-keyword}
+      MODEL_PRICES_PER_MTOK: ${MODEL_PRICES_PER_MTOK:-}
       DATABASE_URL: ${COMPOSE_DATABASE_URL:?Set COMPOSE_DATABASE_URL in backend/.env}
       ENABLE_DEMO_AUTH: ${ENABLE_DEMO_AUTH:-false}
       ENABLE_DEMO_PASSWORD_RESET: ${ENABLE_DEMO_PASSWORD_RESET:-false}
@@ -27,6 +41,9 @@ services:
     networks: [eke-network, backend-database-network]
   worker:
     <<: *backend-service
+    environment:
+      <<: *backend-environment
+      OPENAI_API_KEY: ""
     command: ["python", "-m", "eke_ops.worker"]
     ports: []
     depends_on:

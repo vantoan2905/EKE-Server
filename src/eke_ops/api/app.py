@@ -12,10 +12,11 @@ from fastapi.routing import APIRoute
 from sqlalchemy import Engine
 from starlette.routing import BaseRoute
 
+from eke_ops.api.authorization import authorize_request
 from eke_ops.api.dependencies import ApplicationServices
 from eke_ops.api.v1.router import router as v1_router
 from eke_ops.core.config import Settings, settings
-from eke_ops.infrastructure.auth.guard import authenticate, public
+from eke_ops.infrastructure.auth.guard import is_public, public
 from eke_ops.infrastructure.database.session import create_database
 
 
@@ -34,7 +35,7 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
 class EkeApplication(FastAPI):
     def __init__(self, config: Settings, engine: Engine | None = None) -> None:
         super().__init__(
-            dependencies=[Depends(authenticate)],
+            dependencies=[Depends(authorize_request)],
             title="EKE Ops API",
             description=(
                 "Enterprise Knowledge EvalOps API. Document reads use a server-assigned "
@@ -84,7 +85,7 @@ class EkeApplication(FastAPI):
         self, paths: dict[str, Any], routes: Sequence[BaseRoute], prefix: str = ""
     ) -> None:
         for route in routes:
-            if isinstance(route, APIRoute) and getattr(route.endpoint, "__public__", False):
+            if isinstance(route, APIRoute) and is_public(route.endpoint):
                 operations = paths.get(prefix + route.path_format, {})
                 for method in route.methods:
                     operations.get(method.lower(), {}).pop("security", None)

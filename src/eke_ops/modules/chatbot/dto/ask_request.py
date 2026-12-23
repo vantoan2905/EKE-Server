@@ -9,7 +9,7 @@ class AskRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
     document_id: str | None = None
     version_id: str | None = None
-    mode: Literal["extractive", "slm"] = "extractive"
+    mode: Literal["extractive", "slm", "openai"] | None = None
 
     @model_validator(mode="after")
     def validate_scope(self):

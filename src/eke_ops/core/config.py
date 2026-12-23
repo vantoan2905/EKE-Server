@@ -1,5 +1,6 @@
 """Read server configuration from an explicit mapping or the backend environment."""
 
+import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -31,9 +32,46 @@ class Settings:
         self.ocr_markdown_engine = values.get("OCR_MARKDOWN_ENGINE", "mock")
         self.ocr_slm_base_url = values.get("OCR_SLM_BASE_URL", "").strip()
         self.ocr_slm_model = values.get("OCR_SLM_MODEL", "Qwen/Qwen3-1.7B-GGUF:Q8_0").strip()
+        self.openai_api_key = values.get("OPENAI_API_KEY", "").strip()
+        self.openai_model = values.get("OPENAI_MODEL", "gpt-6.1-terra").strip()
+        self.openai_reasoning_effort = values.get("OPENAI_REASONING_EFFORT", "").strip()
+        self.chat_default_mode = values.get("CHAT_DEFAULT_MODE", "extractive").strip().lower()
+        if self.chat_default_mode not in {"extractive", "slm", "openai"}:
+            raise ValueError("CHAT_DEFAULT_MODE must be extractive, slm, or openai")
         self.neo4j_url = values.get("NEO4J_URL", "").strip()
         self.neo4j_user = values.get("NEO4J_USER", "neo4j")
         self.neo4j_password = values.get("NEO4J_PASSWORD", "")
+        self.qdrant_url = values.get("QDRANT_URL", "").strip()
+        self.qdrant_api_key = values.get("QDRANT_API_KEY", "").strip()
+        self.qdrant_collection_prefix = values.get("QDRANT_COLLECTION_PREFIX", "eke_chunks").strip()
+        self.embedding_provider = values.get("EMBEDDING_PROVIDER", "fastembed").strip().lower()
+        if self.embedding_provider not in {"fastembed", "openai", "hashing"}:
+            raise ValueError("EMBEDDING_PROVIDER must be fastembed, openai, or hashing")
+        self.embedding_model = values.get("EMBEDDING_MODEL", "").strip()
+        self.embedding_cache_dir = values.get("FASTEMBED_CACHE_PATH", "").strip()
+        try:
+            self.dense_min_score = float(values.get("DENSE_MIN_SCORE", "0") or 0)
+        except ValueError:
+            raise ValueError("DENSE_MIN_SCORE must be a number") from None
+        try:
+            prices = json.loads(values.get("MODEL_PRICES_PER_MTOK", "") or "{}")
+            if not isinstance(prices, dict):
+                raise TypeError
+            self.model_prices = {
+                str(model): {key: float(value) for key, value in price.items()}
+                for model, price in prices.items()
+            }
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError(
+                'MODEL_PRICES_PER_MTOK must be JSON like {"model": {"input": 1, "output": 2}}'
+            ) from None
+        self.search_default_retriever = (
+            values.get("SEARCH_DEFAULT_RETRIEVER", "keyword").strip().lower()
+        )
+        if self.search_default_retriever not in {"keyword", "dense", "hybrid"}:
+            raise ValueError("SEARCH_DEFAULT_RETRIEVER must be keyword, dense, or hybrid")
+        if self.search_default_retriever != "keyword" and not self.qdrant_url:
+            raise ValueError("Set QDRANT_URL to use dense or hybrid retrieval")
 
     def listener(self) -> tuple[str, int]:
         """Validate the listener only when this process starts its own HTTP server."""

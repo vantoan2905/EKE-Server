@@ -20,8 +20,11 @@ def test_file_and_environment_precedence(tmp_path, monkeypatch):
 
 def test_explicit_mapping_inherits_no_local_secrets(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", token_urlsafe())
+    monkeypatch.setenv("OPENAI_API_KEY", token_urlsafe())
     settings = Settings(env={"database_url": "sqlite://"})
     assert settings.jwt_secret_key == ""
+    assert settings.openai_api_key == ""
+    assert settings.chat_default_mode == "extractive"
     assert not settings.enable_demo_auth
     assert not settings.enable_demo_password_reset
     with pytest.raises(ValueError, match="HOST"):

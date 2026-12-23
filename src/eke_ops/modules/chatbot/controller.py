@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from eke_ops.api.dependencies import get_chat_service
+from eke_ops.modules.chatbot.answer_model_unavailable import AnswerModelUnavailable
 from eke_ops.modules.chatbot.dto import AskRequest, AskResponse
 from eke_ops.modules.chatbot.service import ChatService
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal
@@ -28,9 +29,10 @@ class ChatController(APIRouter):
         )
 
     def ask(self, body: AskRequest, principal: PrincipalDep, service: ServiceDep) -> AskResponse:
-        """Search authorized document chunks and return cited extractive evidence.
+        """Search authorized document chunks and return a cited answer.
 
-        The current answer mode quotes retrieved chunks; no external model is called.
+        The selected provider receives only evidence retrieved for the signed-in identity.
+        When omitted, the answer mode comes from server configuration.
         An authenticated account must be linked to a document identity.
         """
         try:
@@ -39,8 +41,10 @@ class ChatController(APIRouter):
             raise HTTPException(404, "Document or version not found") from exc
         except AuthorizationDenied as exc:
             raise HTTPException(status_code=403, detail="document search denied") from exc
+        except AnswerModelUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
         except (RuntimeError, httpx.HTTPError) as exc:
-            raise HTTPException(503, "Local answer model unavailable") from exc
+            raise HTTPException(503, "Answer model unavailable") from exc
 
 
 router = ChatController()

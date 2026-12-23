@@ -33,5 +33,16 @@ class LocalChatModel(BaseChatModel):
                 },
             )
             response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+            body = response.json()
+            content = body["choices"][0]["message"]["content"]
+            usage = body.get("usage") or {}
+            message = AIMessage(
+                content=content,
+                response_metadata={"model_name": self.model},
+                usage_metadata={
+                    "input_tokens": int(usage.get("prompt_tokens", 0)),
+                    "output_tokens": int(usage.get("completion_tokens", 0)),
+                    "total_tokens": int(usage.get("total_tokens", 0)),
+                },
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])

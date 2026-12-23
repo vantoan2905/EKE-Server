@@ -12,8 +12,11 @@ ServiceDep = Annotated[IdentityService, Depends(get_identity_service)]
 
 
 def get_demo_principal(request: Request, service: ServiceDep) -> Principal:
+    principal = getattr(request.state, "principal", None)
+    if principal is not None:
+        return principal
     try:
-        return service.resolve_principal(request.state.account)
+        principal = service.resolve_principal(request.state.account)
     except IdentityError as exc:
         errors = {
             "not_configured": (503, "authentication is not configured"),
@@ -22,3 +25,5 @@ def get_demo_principal(request: Request, service: ServiceDep) -> Principal:
         }
         status, detail = errors[exc.code]
         raise HTTPException(status_code=status, detail=detail) from exc
+    request.state.principal = principal
+    return principal
