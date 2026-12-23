@@ -30,6 +30,7 @@ from eke_ops.modules.authentication.service import AuthenticationService
 from eke_ops.modules.chatbot.answer import ExtractiveAnswer
 from eke_ops.modules.chatbot.answer_model_unavailable import AnswerModelUnavailable
 from eke_ops.modules.chatbot.service import ChatService
+from eke_ops.modules.erp import ErpServices
 from eke_ops.modules.experiments import ExperimentRunner, ExperimentService
 from eke_ops.modules.experiments.code_version import code_version
 from eke_ops.modules.experiments.readable_chunks import ReadableChunks
@@ -225,6 +226,10 @@ class ApplicationServices:
     @cached_property
     def tracer(self) -> Tracer:
         return Tracer(self.trace_store.save)
+
+    @cached_property
+    def erp(self) -> ErpServices:
+        return ErpServices.create(self.engine, self.audit.record_decision)
 
     @cached_property
     def traces(self) -> TraceService:
@@ -433,6 +438,10 @@ def get_search_service(request: Request) -> SearchService:
 
 def get_experiment_service(request: Request) -> ExperimentService:
     return get_services(request).experiments
+
+
+def get_erp_services(request: Request) -> ErpServices:
+    return get_services(request).erp
 
 
 def get_trace_service(request: Request) -> TraceService:

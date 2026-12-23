@@ -24,13 +24,52 @@ WRITE_ACTIONS = frozenset(
 ADMIN_ACTIONS = frozenset(
     {"document:access:manage", "identity:membership:manage", "experiment:run", "trace:read"}
 )
+
+
+def erp_area(area: str, *levels: str) -> frozenset[str]:
+    """ERP permissions follow ERPNext modules: `<area>:read`, `<area>:write`, `<area>:submit`."""
+    return frozenset(f"{area}:{level}" for level in levels or ("read", "write", "submit"))
+
+
+# `erp:read` lists companies and masters; `erp:masters` edits customers, suppliers and
+# items; `erp:setup` manages companies, accounts and warehouses.
+ERP_BASE = frozenset({"erp:read", "erp:masters"})
+ERP_ACTIONS = (
+    ERP_BASE
+    | {"erp:setup"}
+    | erp_area("selling")
+    | erp_area("buying")
+    | erp_area("stock")
+    | erp_area("accounts")
+)
 ROLE_PERMISSIONS = {
-    "Platform Admin": READ_ACTIONS | WRITE_ACTIONS | ADMIN_ACTIONS,
-    "Organization Admin": READ_ACTIONS | WRITE_ACTIONS | ADMIN_ACTIONS,
+    "Platform Admin": READ_ACTIONS | WRITE_ACTIONS | ADMIN_ACTIONS | ERP_ACTIONS,
+    "Organization Admin": READ_ACTIONS | WRITE_ACTIONS | ADMIN_ACTIONS | ERP_ACTIONS,
     "Knowledge Manager": READ_ACTIONS | WRITE_ACTIONS | {"experiment:run"},
     "AI Engineer": READ_ACTIONS | {"experiment:run", "trace:read"},
     "Evaluator": READ_ACTIONS | {"experiment:run"},
     "Employee": READ_ACTIONS,
+    "Accounts Manager": READ_ACTIONS
+    | ERP_BASE
+    | erp_area("accounts")
+    | erp_area("selling", "read")
+    | erp_area("buying", "read")
+    | erp_area("stock", "read"),
+    "Sales Manager": READ_ACTIONS
+    | ERP_BASE
+    | erp_area("selling")
+    | erp_area("stock", "read")
+    | erp_area("accounts", "read"),
+    "Purchase Manager": READ_ACTIONS
+    | ERP_BASE
+    | erp_area("buying")
+    | erp_area("stock", "read")
+    | erp_area("accounts", "read"),
+    "Stock Manager": READ_ACTIONS
+    | ERP_BASE
+    | erp_area("stock")
+    | erp_area("selling", "read")
+    | erp_area("buying", "read"),
 }
 
 

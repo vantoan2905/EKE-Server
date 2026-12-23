@@ -6,6 +6,17 @@ from .audit_event import AuditEvent
 from .base import Base
 from .document import Document
 from .document_chunk_row import DocumentChunkRow
+from .erp_account import ErpAccount
+from .erp_bin import ErpBin
+from .erp_company import ErpCompany
+from .erp_document import ErpDocument
+from .erp_document_line import ErpDocumentLine
+from .erp_gl_entry import ErpGlEntry
+from .erp_item import ErpItem
+from .erp_naming_series import ErpNamingSeries
+from .erp_party import ErpParty
+from .erp_stock_ledger_entry import ErpStockLedgerEntry
+from .erp_warehouse import ErpWarehouse
 from .evaluation_case import EvaluationCase
 from .evaluation_dataset import EvaluationDataset
 from .experiment import Experiment
@@ -34,4 +45,15 @@ __all__ = [
     "ExperimentRun",
     "ExperimentResult",
     "Trace",
+    "ErpAccount",
+    "ErpBin",
+    "ErpCompany",
+    "ErpDocument",
+    "ErpDocumentLine",
+    "ErpGlEntry",
+    "ErpItem",
+    "ErpNamingSeries",
+    "ErpParty",
+    "ErpStockLedgerEntry",
+    "ErpWarehouse",
 ]

@@ -10,6 +10,12 @@ from eke_ops.infrastructure.auth.guard import public
 from eke_ops.modules.agents.controller import router as agent_router
 from eke_ops.modules.authentication.controller import router as authentication_router
 from eke_ops.modules.chatbot.controller import router as chatbot_router
+from eke_ops.modules.erp.masters.item_controller import router as erp_item_router
+from eke_ops.modules.erp.masters.party_controller import customer_router, supplier_router
+from eke_ops.modules.erp.masters.warehouse_controller import router as erp_warehouse_router
+from eke_ops.modules.erp.reports.report_controller import router as erp_report_router
+from eke_ops.modules.erp.setup.company_controller import router as erp_company_router
+from eke_ops.modules.erp.transactions.document_controller import router as erp_document_router
 from eke_ops.modules.experiments.controller import router as experiments_router
 from eke_ops.modules.knowledge.access_controller import router as document_access_router
 from eke_ops.modules.knowledge.controller import router as knowledge_router
@@ -35,6 +41,16 @@ router.include_router(agent_router)
 router.include_router(search_router)
 router.include_router(experiments_router)
 router.include_router(observability_router)
+for erp_router in (
+    erp_company_router,
+    customer_router,
+    supplier_router,
+    erp_item_router,
+    erp_warehouse_router,
+    erp_document_router,
+    erp_report_router,
+):
+    router.include_router(erp_router)
 
 
 @router.get(

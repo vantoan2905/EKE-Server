@@ -574,3 +574,82 @@ their question and agent search queries become `[redacted]`, and so does every
 chunk ID the viewer may not read. Counts stay visible. Traces of another
 organization return 404.
 
+## ERP
+
+The `erp` module is an ERP modelled on ERPNext's core trade cycle. It reuses
+the platform's authentication, tenancy and audit log. It does not reuse
+ERPNext code.
+
+| Area | What it holds |
+| --- | --- |
+| Setup | Companies, each created with a standard chart of accounts and a `Stores` warehouse; custom accounts and warehouses |
+| Masters | Customers, suppliers and items (stock or service, with default selling and buying rates) |
+| Selling | Quotation → Sales Order → Delivery Note and Sales Invoice |
+| Buying | Purchase Order → Purchase Receipt and Purchase Invoice |
+| Stock | Stock Entry (material receipt, issue, transfer), moving-average valuation, no negative stock |
+| Accounts | Payment Entry (receive or pay, allocated to invoices, any remainder kept as an advance) and a double-entry general ledger |
+| Reports | Trial balance, profit and loss, balance sheet, general ledger, receivable and payable aging, stock balance, stock ledger |
+
+**Document lifecycle.** Every document starts as an editable draft with a
+name from its series, such as `SO-2026-00001`. Submitting a draft makes it
+final and posts it: stock ledger entries, general ledger entries that must
+balance, and the quantities it consumes on its source document (ordered,
+delivered, received or billed). Cancelling mirrors every posting. A document
+cannot be cancelled while a submitted document still refers to it, so a chain
+is undone from the end. A cancelled document can be amended into a new draft
+named `<name>-1`. "Make" (`POST …/{id}/make/{target}`) drafts the next
+document for whatever is still open, for example a delivery note for
+undelivered order lines.
+
+Each submit or cancel runs in one database transaction, and the documents,
+ledger rows and stock bins it touches are locked. Naming-series counters are
+locked until commit, so numbers have no gaps.
+
+**Postings** (perpetual inventory):
+
+| Document | Debit | Credit |
+| --- | --- | --- |
+| Delivery Note | Cost of Goods Sold | Stock In Hand (moving-average value) |
+| Sales Invoice | Debtors (party) | Sales, Output Tax |
+| Purchase Receipt | Stock In Hand | Stock Received But Not Billed |
+| Purchase Invoice | Stock Received But Not Billed (stock items) or Purchase Expenses, Input Tax | Creditors (party) |
+| Payment Entry | Bank or Cash / party account | party account / Bank or Cash |
+| Stock Entry | Stock In Hand or Stock Adjustment | Stock Adjustment or Stock In Hand |
+
+**Permissions.** As in ERPNext, the permissions follow the module a document belongs
+to. Each area (`selling`, `buying`, `stock`, `accounts`) has `<area>:read`,
+`<area>:write` (drafts) and `<area>:submit` (submit and cancel) permissions.
+`erp:read` lists companies and masters, `erp:masters` edits customers,
+suppliers and items, and `erp:setup` manages companies, accounts and
+warehouses. Delivery notes, receipts and stock entries belong to `stock`.
+Invoices and payments belong to `accounts`.
+
+| Role | ERP permissions |
+| --- | --- |
+| Platform Admin, Organization Admin | Everything |
+| Sales Manager | Selling; read stock and accounts |
+| Purchase Manager | Buying; read stock and accounts |
+| Stock Manager | Stock; read selling and buying |
+| Accounts Manager | Accounts; read selling, buying and stock |
+
+Other roles have no ERP access. Every permission check filters by the
+caller's organization, and records of another tenant return 404. Creating,
+updating, submitting, cancelling and amending a document, as well as each
+denial, are audited.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET/POST /api/v1/erp/companies`, `GET …/{id}/accounts` | Companies and their chart of accounts |
+| `GET/POST/PUT /api/v1/erp/{customers,suppliers,items}` | Masters (disable instead of delete) |
+| `GET/POST/PUT /api/v1/erp/warehouses` | Warehouses |
+| `GET/POST /api/v1/erp/documents/{doctype}` | List or create drafts of `quotation`, `sales-order`, `delivery-note`, `sales-invoice`, `purchase-order`, `purchase-receipt`, `purchase-invoice`, `stock-entry`, `payment-entry` |
+| `GET/PUT/DELETE …/{doctype}/{id}` | Read a document; edit or delete a draft |
+| `POST …/{doctype}/{id}/{submit,cancel,amend}` | Lifecycle |
+| `POST …/{doctype}/{id}/make/{target}` | Draft the next document |
+| `GET /api/v1/erp/reports/{report}?company_id=…` | Reports; periods default to the year to date |
+
+Amounts are decimals, serialized as strings. Not yet supported: multiple
+currencies, price lists, tax templates with several taxes, back-dated stock
+reposting, serial and batch numbers, manufacturing and HR. A stock item
+billed on a purchase invoice should be received with a purchase receipt.
+
