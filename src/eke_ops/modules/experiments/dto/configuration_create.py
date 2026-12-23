@@ -1,0 +1,17 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from ..configuration_record import ConfigurationRecord
+
+
+class ConfigurationCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=60, pattern=r"^[A-Za-z0-9_-]+$")
+    retriever: Literal["keyword", "dense", "hybrid"]
+    top_k: int = Field(default=3, ge=1, le=20)
+    answer_mode: Literal["extractive", "slm", "openai"] = "extractive"
+
+    def record(self) -> ConfigurationRecord:
+        return ConfigurationRecord(
+            self.id or "", self.retriever, self.top_k, {"answer_mode": self.answer_mode}
+        )

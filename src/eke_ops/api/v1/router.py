@@ -9,6 +9,7 @@ from eke_ops.api.dto import HealthResponse
 from eke_ops.infrastructure.auth.guard import public
 from eke_ops.modules.authentication.controller import router as authentication_router
 from eke_ops.modules.chatbot.controller import router as chatbot_router
+from eke_ops.modules.experiments.controller import router as experiments_router
 from eke_ops.modules.knowledge.access_controller import router as document_access_router
 from eke_ops.modules.knowledge.controller import router as knowledge_router
 from eke_ops.modules.knowledge.graph.controller import router as graph_router
@@ -27,6 +28,7 @@ router.include_router(graph_router)
 router.include_router(membership_router)
 router.include_router(ocr_router)
 router.include_router(chatbot_router)
+router.include_router(experiments_router)
 
 
 @router.get(

@@ -8,6 +8,7 @@ from eke_ops.api.dependencies import get_identity_service, get_services
 from eke_ops.api.route_policy import RoutePolicy
 from eke_ops.infrastructure.auth.guard import authenticate, is_public
 from eke_ops.modules.chatbot.controller import ChatController
+from eke_ops.modules.experiments.controller import ExperimentController
 from eke_ops.modules.identity.dto import DocumentScope
 from eke_ops.modules.identity.policy import AuthorizationDenied, require_authorization
 from eke_ops.modules.knowledge.controller import DocumentController
@@ -23,6 +24,8 @@ MEMBERSHIP_POLICY = RoutePolicy(
     organization_parameter="organization_id",
 )
 
+EXPERIMENT_POLICY = RoutePolicy("experiment:run", "experiment", "experiment access denied")
+
 # Match controller functions so both versioned and compatibility routes share a policy.
 # Resource-specific checks remain in the services that load the corresponding resource.
 ROUTE_POLICIES = {
@@ -34,6 +37,19 @@ ROUTE_POLICIES = {
     MembershipController.members: MEMBERSHIP_POLICY,
     MembershipController.assign: MEMBERSHIP_POLICY,
     MembershipController.update: MEMBERSHIP_POLICY,
+    **{
+        getattr(ExperimentController, name): EXPERIMENT_POLICY
+        for name in (
+            "list_experiments",
+            "create_experiment",
+            "get_experiment",
+            "list_runs",
+            "create_run",
+            "get_run",
+            "results",
+            "validate_dataset",
+        )
+    },
 }
 
 

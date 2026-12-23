@@ -19,6 +19,10 @@ from eke_ops.modules.authentication.repository import AccountRepository
 from eke_ops.modules.authentication.service import AuthenticationService
 from eke_ops.modules.chatbot.answer import ExtractiveAnswer
 from eke_ops.modules.chatbot.service import ChatService
+from eke_ops.modules.experiments import ExperimentRunner, ExperimentService
+from eke_ops.modules.experiments.code_version import code_version
+from eke_ops.modules.experiments.readable_chunks import ReadableChunks
+from eke_ops.modules.experiments.repository import ExperimentRepository
 from eke_ops.modules.identity.audit import AuditRecorder
 from eke_ops.modules.knowledge.graph.graph_service import GraphService
 from eke_ops.modules.knowledge.graph.neo4j_adapter import Neo4jGraphAdapter
@@ -114,38 +118,59 @@ class ApplicationServices:
         )
 
     @cached_property
+    def slm_generator(self):
+        if not self.ocr_extraction:
+            return None
+        return chat_model_generator(
+            LocalChatModel(base_url=self.config.ocr_slm_base_url, model=self.config.ocr_slm_model)
+        )
+
+    @cached_property
+    def openai_generator(self):
+        if not (self.config.openai_api_key and self.config.openai_model):
+            return None
+        return chat_model_generator(
+            OpenAIChatModel(
+                api_key=self.config.openai_api_key,
+                model=self.config.openai_model,
+                reasoning_effort=self.config.openai_reasoning_effort,
+            )
+        )
+
+    def answerer(self, retriever, mode: str | None = None) -> ExtractiveAnswer:
+        """Answer over `retriever` with the generators configured for this application."""
+        return ExtractiveAnswer(
+            retriever,
+            self.slm_generator,
+            openai_generator=self.openai_generator,
+            default_mode=mode or self.config.chat_default_mode,
+        )
+
+    @cached_property
     def chat(self) -> ChatService:
         retriever = PostgresKeywordRetriever(self.engine)
-        generator = None
-        if self.ocr_extraction:
-            generator = chat_model_generator(
-                LocalChatModel(
-                    base_url=self.config.ocr_slm_base_url, model=self.config.ocr_slm_model
-                )
-            )
-        openai_generator = None
-        if self.config.openai_api_key and self.config.openai_model:
-            openai_generator = chat_model_generator(
-                OpenAIChatModel(
-                    api_key=self.config.openai_api_key,
-                    model=self.config.openai_model,
-                    reasoning_effort=self.config.openai_reasoning_effort,
-                )
-            )
 
         def verify(principal, response) -> bool:
             current = self.users.find_principal(principal.user_id)
             return bool(current and retriever.validate_citations(current, response.citations))
 
-        return ChatService(
-            ExtractiveAnswer(
-                retriever,
-                generator,
-                openai_generator=openai_generator,
-                default_mode=self.config.chat_default_mode,
-            ),
-            self.audit.record_decision,
-            verify,
+        return ChatService(self.answerer(retriever), self.audit.record_decision, verify)
+
+    @cached_property
+    def experiments(self) -> ExperimentService:
+        store = ExperimentRepository(self.engine)
+        readable = ReadableChunks(self.engine)
+        runner = ExperimentRunner(
+            store,
+            self.users.find_principal,
+            readable,
+            # Dense and hybrid retrievers arrive in Phase 2; their runs fail as unavailable.
+            {"keyword": partial(PostgresKeywordRetriever, self.engine)},
+            self.answerer,
+            code_version,
+        )
+        return ExperimentService(
+            store, runner, self.audit.record_decision, self.users.find_principal, readable
         )
 
     def markdown(self, engine: str | None = None) -> MarkdownService:
@@ -192,6 +217,10 @@ def get_version_service(request: Request) -> DocumentVersionService:
 
 def get_chat_service(request: Request) -> ChatService:
     return get_services(request).chat
+
+
+def get_experiment_service(request: Request) -> ExperimentService:
+    return get_services(request).experiments
 
 
 def get_ocr_service(request: Request) -> ImageRecognitionService:

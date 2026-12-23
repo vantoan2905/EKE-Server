@@ -353,6 +353,75 @@ storage disabled. The same citation validation and access recheck apply to
 generated answers. Billing and data handling follow the OpenAI API project.
 The local OCR and SLM extraction settings remain independent of chat.
 
-The LangGraph workflow in `modules/agents/rag/workflow.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
+The LangGraph workflow in `modules/agents/rag/workflow.py` separates retrieval, answering and abstention. The default API uses **extractive** mode: it quotes matching chunks with their IDs and does not call an LLM. It uses PostgreSQL's `simple` full-text configuration, not embeddings, semantic search or a knowledge graph. Common English question words are dropped and a chunk matches if it contains any remaining term; `ts_rank_cd` ranks chunks that cover more of the question first. It currently checks metadata for an organization's documents before searching, so it is a correctness-first baseline rather than an optimized large-scale index.
 
 For a different deployment, `build_rag_graph` accepts a trusted LangChain `Runnable` as its generator; `chat_model_generator(model)` adapts a configured LangChain chat model. The repository does not configure a model or make external model calls by default. Model-generated answers can still be incorrect or susceptible to instructions in source documents; validate claims and citations independently. Sending evidence to a provider or enabling tracing can transmit document contents, so configure those integrations only for authorized destinations.
+
+## Evaluation and experiments
+
+The `evaluation` module computes retrieval and citation metrics. The
+`experiments` module stores and runs experiments over a versioned evaluation
+dataset. Each case is answered as the case's own user, so Recall@K, MRR and
+nDCG are measured against the evidence **that user may read**. A case for a
+user who may read nothing expects an abstention.
+
+Each run records:
+
+- the dataset version and a SHA-256 checksum of its cases
+- a snapshot of the configuration (retriever, `top_k`, answer mode)
+- the evaluator version and the backend build (`CODE_VERSION`, or `git describe`)
+- for every case: retrieved and cited chunk IDs, latency, metrics, abstention, and errors
+
+Runs whose dataset has changed version, or whose cases are inconsistent with
+the access policy, fail before retrieval starts.
+
+**Access violations.** After each case, the runner recomputes the chunks the
+user may read. It does this directly from the identity policy, without
+sharing query code with the retriever. Any retrieved or cited chunk outside
+that set is reported as an access violation for the case and is counted in
+the run summary.
+
+### Run the demo experiment
+
+Load the fixture with `EKE-Infra/mock_data/seed.py`, then run every
+configuration of `experiment-atlas-demo`:
+
+```bash
+uv run eke-ops-eval                     # all configurations
+uv run eke-ops-eval -c config-keyword   # one configuration
+uv run eke-ops-eval --json              # runs and per-case results as JSON
+```
+
+The command stores each run and prints a comparison table. It exits with
+status 1 when any run reports an access violation or the dataset is invalid,
+so CI can use it as a gate. Only the `keyword` retriever is implemented
+today. Runs that use `dense` or `hybrid` are stored as failed with
+`retriever_unavailable` until Phase 2 adds those retrievers. Extractive
+answers cite every retrieved chunk, so citation precision equals precision@K
+in that mode. Token counts are 0 until model usage is recorded.
+
+### Experiment API
+
+Every endpoint requires the `experiment:run` permission, which the
+Organization Admin, Knowledge Manager, AI Engineer and Evaluator roles have.
+All endpoints are scoped to the caller's organization: experiments, runs and
+datasets of another tenant return 404. Authorization decisions and started
+runs are audited.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/experiments` | List experiments |
+| `POST /api/v1/experiments` | Create an experiment for a dataset with 1–10 configurations |
+| `GET /api/v1/experiments/{id}` | Show an experiment |
+| `GET /api/v1/experiments/{id}/runs` | List runs, newest first |
+| `POST /api/v1/experiments/{id}/runs` | Run one configuration synchronously: `{"configuration_id": "..."}` |
+| `GET /api/v1/runs/{id}` | Show a run's snapshot and summary metrics |
+| `GET /api/v1/runs/{id}/results` | List per-case results |
+| `GET /api/v1/evaluation/datasets/{id}/validation` | Check case users, expected evidence and expected citations |
+
+Runs execute in the request. Use a background worker for large datasets once
+it is available. Results contain chunk IDs and metrics, not document text.
+
+The integration test in `tests/integration/experiments` runs the seeded
+experiment through the API. It needs `EKE_TEST_DATABASE_URL` pointing to a
+migrated database loaded with the demo fixture.
