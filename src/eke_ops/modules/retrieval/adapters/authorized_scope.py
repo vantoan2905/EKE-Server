@@ -123,3 +123,21 @@ def load_authorized_hits(
 ) -> dict[str, SearchHit]:
     with Session(engine) as session, session.begin():
         return authorized_hits(session, request, chunk_ids)
+
+
+def read_document_hits(engine, principal, document_id: str, limit: int = 20) -> list[SearchHit]:
+    """Return a readable document's current chunks in order, or raise DocumentNotFound."""
+    from eke_ops.modules.knowledge.service.document_not_found import DocumentNotFound
+
+    with Session(engine) as session, session.begin():
+        allowed = [
+            pair
+            for pair in authorized_versions(session, SearchRequest(principal, "read", 1))
+            if pair[0] == document_id
+        ]
+        if not allowed:
+            raise DocumentNotFound()
+        rows = session.execute(
+            hit_query().where(version_filter(allowed)).order_by(DocumentChunkRow.id).limit(limit)
+        ).all()
+        return [to_hit(row, 0.0, {"retriever": "read_document"}) for row in rows]

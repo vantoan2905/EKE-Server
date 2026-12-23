@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from eke_ops.api.dependencies import get_services
 from eke_ops.api.dto import HealthResponse
 from eke_ops.infrastructure.auth.guard import public
+from eke_ops.modules.agents.controller import router as agent_router
 from eke_ops.modules.authentication.controller import router as authentication_router
 from eke_ops.modules.chatbot.controller import router as chatbot_router
 from eke_ops.modules.experiments.controller import router as experiments_router
@@ -29,6 +30,7 @@ router.include_router(graph_router)
 router.include_router(membership_router)
 router.include_router(ocr_router)
 router.include_router(chatbot_router)
+router.include_router(agent_router)
 router.include_router(search_router)
 router.include_router(experiments_router)
 

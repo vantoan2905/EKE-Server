@@ -4,8 +4,8 @@
     uv run eke-ops-eval -c config-keyword     # one configuration
     uv run eke-ops-eval --json                # machine-readable output
 
-The exit status is 1 when any run reports an access violation or an invalid
-dataset, so the command can guard CI. Runs whose retriever is not implemented
+The exit status is 1 when any run reports an access violation, an invalid
+citation or an invalid dataset, so the command can guard CI. Runs whose retriever is not implemented
 yet are reported as failed without changing the exit status.
 """
 
@@ -20,9 +20,12 @@ COLUMNS = (
     ("mrr", "MRR"),
     ("ndcg_at_k", "nDCG@K"),
     ("citation_precision", "Cite P"),
-    ("citation_recall", "Cite R"),
+    ("answer_f1", "Ans F1"),
+    ("key_fact_recall", "Facts"),
+    ("faithfulness", "Faithful"),
     ("abstention_accuracy", "Abstain"),
     ("access_violations", "Violations"),
+    ("latency_ms_mean", "ms"),
 )
 
 
@@ -114,7 +117,10 @@ def main(argv: list[str] | None = None) -> int:
                         + ", ".join(item.access_violation_chunk_ids)
                     )
 
-    violated = any(run.metrics.get("access_violations") for run in runs)
+    violated = any(
+        run.metrics.get("access_violations") or run.metrics.get("invalid_citation_cases")
+        for run in runs
+    )
     invalid = bool(issues) or any(run.error == "dataset_invalid" for run in runs)
     return 1 if violated or invalid else 0
 

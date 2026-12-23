@@ -2,7 +2,17 @@ from collections.abc import Iterable
 
 from .case_score import CaseScore
 
-AVERAGED = ("recall_at_k", "mrr", "ndcg_at_k", "citation_precision", "citation_recall")
+AVERAGED = (
+    "recall_at_k",
+    "mrr",
+    "ndcg_at_k",
+    "citation_precision",
+    "citation_recall",
+    "evidence_recall",
+    "answer_f1",
+    "key_fact_recall",
+    "faithfulness",
+)
 
 
 def summarize(scores: Iterable[CaseScore], errors: int = 0) -> dict[str, float | int | None]:
@@ -17,6 +27,7 @@ def summarize(scores: Iterable[CaseScore], errors: int = 0) -> dict[str, float |
         if scores
         else None
     )
+    summary["invalid_citation_cases"] = sum(not score.citations_valid for score in scores)
     summary["access_violations"] = sum(len(score.access_violation_chunk_ids) for score in scores)
     summary["cases_with_access_violations"] = sum(
         bool(score.access_violation_chunk_ids) for score in scores

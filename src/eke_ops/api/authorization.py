@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Request
 from eke_ops.api.dependencies import get_identity_service, get_services
 from eke_ops.api.route_policy import RoutePolicy
 from eke_ops.infrastructure.auth.guard import authenticate, is_public
+from eke_ops.modules.agents.controller import AgentController
 from eke_ops.modules.chatbot.controller import ChatController
 from eke_ops.modules.experiments.controller import ExperimentController
 from eke_ops.modules.identity.dto import DocumentScope
@@ -31,6 +32,7 @@ EXPERIMENT_POLICY = RoutePolicy("experiment:run", "experiment", "experiment acce
 # Resource-specific checks remain in the services that load the corresponding resource.
 ROUTE_POLICIES = {
     ChatController.ask: RoutePolicy("document:read", "search", "document search denied"),
+    AgentController.ask: RoutePolicy("document:read", "agent", "document search denied"),
     SearchController.search: RoutePolicy("document:read", "search", "document search denied"),
     DocumentController.list_documents: RoutePolicy(
         "document:read", "document_list", "document listing denied"

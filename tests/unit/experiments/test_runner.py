@@ -101,7 +101,9 @@ def runner(store, retriever):
         USERS.get,
         lambda principal: READABLE.get(principal.user_id, frozenset()),
         {"keyword": lambda options: retriever},
-        lambda retriever, mode: ExtractiveAnswer(retriever, default_mode=mode),
+        lambda retriever, options: ExtractiveAnswer(
+            retriever, default_mode=options.get("answer_mode", "extractive")
+        ),
         lambda: "test",
         clock=lambda: next(ticks) / 1000,
     )
@@ -112,7 +114,13 @@ def test_run_scores_cases_and_records_snapshot():
     run = runner(store, FakeRetriever()).run(EXPERIMENT, EXPERIMENT.configurations[0], "admin")
     assert run.status == "succeeded"
     assert run.dataset_checksum == store.dataset.checksum
-    assert run.configuration == {"id": "keyword", "retriever": "keyword", "top_k": 3, "options": {}}
+    assert run.configuration == {
+        "id": "keyword",
+        "retriever": "keyword",
+        "top_k": 3,
+        "options": {},
+        "answer": {},
+    }
     assert run.metrics["recall_at_k"] == 1.0
     assert run.metrics["access_violations"] == 0
     first, second = store.results[run.id]
@@ -183,7 +191,7 @@ def test_service_requires_experiment_permission_and_audits():
     experiment = svc.create_experiment(
         USERS["admin"], "Mine", "ds", [ConfigurationRecord("", "keyword", 2)]
     )
-    assert experiment.configurations[0].id == f"{experiment.id}-keyword-k2-extractive"
+    assert experiment.configurations[0].id == f"{experiment.id}-rag-keyword-k2-extractive"
     run = svc.start_run(USERS["admin"], experiment.id, experiment.configurations[0].id)
     assert audit[-1][2:] == ("experiment_run", run.id, True, "succeeded")
 
@@ -204,3 +212,41 @@ def test_service_hides_other_tenants_experiments_and_runs():
     assert audit[-1][4:] == (False, "tenant_denied")
     with pytest.raises(ExperimentNotFound):
         svc.get_run(USERS["admin"], "missing")
+
+
+def test_run_records_model_usage_and_cost():
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+
+    from eke_ops.modules.agents.rag.generation import chat_model_generator
+
+    reply = AIMessage(
+        content="15 March [S1]",
+        response_metadata={"model_name": "fake-model"},
+        usage_metadata={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
+    )
+    model = FakeMessagesListChatModel(responses=[reply] * 4)
+    store = MemoryStore()
+    ticks = count()
+    llm_runner = ExperimentRunner(
+        store,
+        USERS.get,
+        lambda principal: READABLE.get(principal.user_id, frozenset()),
+        {"keyword": lambda options: FakeRetriever()},
+        lambda retriever, options: ExtractiveAnswer(
+            retriever, openai_generator=chat_model_generator(model), default_mode="openai"
+        ),
+        lambda: "test",
+        clock=lambda: next(ticks) / 1000,
+        describe_answerer=lambda options: {"pipeline": "rag", "model": "fake-model"},
+        prices={"fake-model": {"input": 1.0, "output": 10.0}},
+    )
+    run = llm_runner.run(EXPERIMENT, EXPERIMENT.configurations[2])
+    assert run.status == "succeeded", run.error
+    assert run.configuration["answer"] == {"pipeline": "rag", "model": "fake-model"}
+    first = store.results[run.id][0]
+    assert (first.input_tokens, first.output_tokens) == (100, 10)
+    assert first.metrics["cost_usd"] == 0.0002
+    assert run.metrics["input_tokens"] == 100  # the second case abstains without a model call
+    assert run.metrics["cost_usd"] == 0.0002
+    assert run.metrics["latency_ms_mean"] == 1.0

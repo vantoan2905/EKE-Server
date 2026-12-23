@@ -1,5 +1,6 @@
 """Read server configuration from an explicit mapping or the backend environment."""
 
+import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -52,6 +53,18 @@ class Settings:
             self.dense_min_score = float(values.get("DENSE_MIN_SCORE", "0") or 0)
         except ValueError:
             raise ValueError("DENSE_MIN_SCORE must be a number") from None
+        try:
+            prices = json.loads(values.get("MODEL_PRICES_PER_MTOK", "") or "{}")
+            if not isinstance(prices, dict):
+                raise TypeError
+            self.model_prices = {
+                str(model): {key: float(value) for key, value in price.items()}
+                for model, price in prices.items()
+            }
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError(
+                'MODEL_PRICES_PER_MTOK must be JSON like {"model": {"input": 1, "output": 2}}'
+            ) from None
         self.search_default_retriever = (
             values.get("SEARCH_DEFAULT_RETRIEVER", "keyword").strip().lower()
         )

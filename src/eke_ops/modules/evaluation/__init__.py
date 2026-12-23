@@ -7,7 +7,8 @@ from .metrics import citation_precision, citation_recall, ndcg_at_k, recall_at_k
 from .run_summary import summarize
 from .validation import validate_dataset
 
-EVALUATOR_VERSION = "retrieval-1"
+# rag-2 adds answer, faithfulness, citation-validity, usage and latency metrics.
+EVALUATOR_VERSION = "rag-2"
 
 __all__ = [
     "EVALUATOR_VERSION",

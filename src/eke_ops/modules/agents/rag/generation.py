@@ -7,6 +7,9 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable, RunnableLambda
 
+# Bump when the generation prompt changes so experiment runs record it.
+RAG_PROMPT_VERSION = "rag-cited-1"
+
 
 def extractive_answer(data: dict[str, Any]) -> str:
     """Default answer: return source text with citations; no model is called."""

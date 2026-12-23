@@ -15,10 +15,20 @@ from eke_ops.infrastructure.auth.guard import SessionGuard
 from eke_ops.infrastructure.auth.reset_delivery import DemoResetDelivery
 from eke_ops.infrastructure.inference.local_chat_model import LocalChatModel
 from eke_ops.infrastructure.inference.openai_chat_model import OpenAIChatModel
-from eke_ops.modules.agents.rag.generation import chat_model_generator
+from eke_ops.modules.agents.knowledge import (
+    PROMPT_VERSION as AGENT_PROMPT_VERSION,
+)
+from eke_ops.modules.agents.knowledge import (
+    ChatModelPlanner,
+    HeuristicPlanner,
+    KnowledgeAgent,
+)
+from eke_ops.modules.agents.rag.generation import RAG_PROMPT_VERSION, chat_model_generator
+from eke_ops.modules.agents.service import AgentService
 from eke_ops.modules.authentication.repository import AccountRepository
 from eke_ops.modules.authentication.service import AuthenticationService
 from eke_ops.modules.chatbot.answer import ExtractiveAnswer
+from eke_ops.modules.chatbot.answer_model_unavailable import AnswerModelUnavailable
 from eke_ops.modules.chatbot.service import ChatService
 from eke_ops.modules.experiments import ExperimentRunner, ExperimentService
 from eke_ops.modules.experiments.code_version import code_version
@@ -32,6 +42,7 @@ from eke_ops.modules.knowledge.repository import open_repository
 from eke_ops.modules.knowledge.service import DocumentService
 from eke_ops.modules.knowledge.service.document_access_service import DocumentAccessService
 from eke_ops.modules.knowledge.service.document_ingestion_service import DocumentIngestionService
+from eke_ops.modules.knowledge.service.document_not_found import DocumentNotFound
 from eke_ops.modules.knowledge.service.document_version_service import DocumentVersionService
 from eke_ops.modules.knowledge.service.library_service import LibraryService
 from eke_ops.modules.ocr.extraction import OCRExtractionService
@@ -43,7 +54,10 @@ from eke_ops.modules.ocr.service import (
     MarkdownService,
     get_markdown_engine,
 )
-from eke_ops.modules.retrieval.adapters.authorized_scope import load_authorized_hits
+from eke_ops.modules.retrieval.adapters.authorized_scope import (
+    load_authorized_hits,
+    read_document_hits,
+)
 from eke_ops.modules.retrieval.adapters.dense import DenseRetriever
 from eke_ops.modules.retrieval.adapters.hybrid import HybridRetriever
 from eke_ops.modules.retrieval.adapters.postgres import PostgresKeywordRetriever
@@ -51,6 +65,7 @@ from eke_ops.modules.retrieval.adapters.qdrant_index import QdrantIndex
 from eke_ops.modules.retrieval.embedders import create_embedder
 from eke_ops.modules.retrieval.indexer import ChunkIndexer
 from eke_ops.modules.retrieval.ports import Retriever
+from eke_ops.modules.retrieval.retriever_unavailable import RetrieverUnavailable
 from eke_ops.modules.retrieval.service import SearchService
 from eke_ops.modules.users.membership_repository import MembershipRepository
 from eke_ops.modules.users.repository import UserRepository
@@ -202,24 +217,30 @@ class ApplicationServices:
         )
 
     @cached_property
-    def slm_generator(self):
+    def slm_model(self) -> LocalChatModel | None:
         if not self.ocr_extraction:
             return None
-        return chat_model_generator(
-            LocalChatModel(base_url=self.config.ocr_slm_base_url, model=self.config.ocr_slm_model)
+        return LocalChatModel(
+            base_url=self.config.ocr_slm_base_url, model=self.config.ocr_slm_model
         )
 
     @cached_property
-    def openai_generator(self):
+    def openai_model(self) -> OpenAIChatModel | None:
         if not (self.config.openai_api_key and self.config.openai_model):
             return None
-        return chat_model_generator(
-            OpenAIChatModel(
-                api_key=self.config.openai_api_key,
-                model=self.config.openai_model,
-                reasoning_effort=self.config.openai_reasoning_effort,
-            )
+        return OpenAIChatModel(
+            api_key=self.config.openai_api_key,
+            model=self.config.openai_model,
+            reasoning_effort=self.config.openai_reasoning_effort,
         )
+
+    @cached_property
+    def slm_generator(self):
+        return chat_model_generator(self.slm_model) if self.slm_model else None
+
+    @cached_property
+    def openai_generator(self):
+        return chat_model_generator(self.openai_model) if self.openai_model else None
 
     def answerer(self, retriever, mode: str | None = None) -> ExtractiveAnswer:
         """Answer over `retriever` with the generators configured for this application."""
@@ -229,6 +250,81 @@ class ApplicationServices:
             openai_generator=self.openai_generator,
             default_mode=mode or self.config.chat_default_mode,
         )
+
+    def _model(self, mode: str):
+        return {"openai": self.openai_model, "slm": self.slm_model}.get(mode)
+
+    def read_hits(self, principal, document_id: str):
+        """Agent tool: read a document's current chunks as the principal, with audit."""
+        try:
+            hits = read_document_hits(self.engine, principal, document_id)
+        except DocumentNotFound:
+            self.audit.record_decision(
+                principal, "document:read", "document", document_id, False, "not_found"
+            )
+            raise
+        self.audit.record_decision(
+            principal, "document:read", "document", document_id, True, "agent"
+        )
+        return hits
+
+    def knowledge_agent(
+        self, retriever, planner: str, max_tool_calls: int = 4, read_hits=None
+    ) -> KnowledgeAgent | None:
+        """Build an agent; None when the requested planner model is not configured."""
+        if planner in {"heuristic", "extractive"}:
+            selected, name = HeuristicPlanner(), HeuristicPlanner.name
+        else:
+            model = self._model(planner)
+            if model is None:
+                return None
+            selected = ChatModelPlanner(model, f"{planner}:{model.model}")
+            name = selected.name
+        return KnowledgeAgent(
+            retriever, read_hits or self.read_hits, selected, name, max_tool_calls
+        )
+
+    def describe_answerer(self, options: dict) -> dict:
+        """Record the pipeline, model and prompt version a configuration uses."""
+        mode = options.get("answer_mode", "extractive")
+        model = self._model(mode)
+        if options.get("pipeline") == "agent":
+            return {
+                "pipeline": "agent",
+                "planner": HeuristicPlanner.name if model is None else mode,
+                "model": getattr(model, "model", None),
+                "prompt_version": None if model is None else AGENT_PROMPT_VERSION,
+                "max_tool_calls": options.get("max_tool_calls", 4),
+            }
+        return {
+            "pipeline": "rag",
+            "mode": mode,
+            "model": getattr(model, "model", None) if mode != "extractive" else None,
+            "prompt_version": "extractive" if mode == "extractive" else RAG_PROMPT_VERSION,
+        }
+
+    def experiment_answerer(self, retriever, options: dict):
+        if options.get("pipeline") != "agent":
+            return self.answerer(retriever, options.get("answer_mode", "extractive"))
+        mode = options.get("answer_mode", "extractive")
+
+        def read(principal, document_id):
+            return retriever.record(self.read_hits(principal, document_id))
+
+        agent = self.knowledge_agent(retriever, mode, options.get("max_tool_calls", 4), read)
+        if agent is None:
+            raise AnswerModelUnavailable(f"{mode} planner is not configured")
+        return agent
+
+    @cached_property
+    def agent(self) -> AgentService:
+        def build(retriever: str | None, planner: str, max_tool_calls: int):
+            name = retriever or self.config.search_default_retriever
+            if name not in self.retrievers:
+                raise RetrieverUnavailable(f"{name} retrieval is not configured")
+            return self.knowledge_agent(self.retrievers[name], planner, max_tool_calls)
+
+        return AgentService(build, self.audit.record_decision, self.chat.verify)
 
     @cached_property
     def chat(self) -> ChatService:
@@ -254,8 +350,10 @@ class ApplicationServices:
                 name: partial(self.configured_retriever, name)
                 for name in (("keyword", "dense", "hybrid") if self.dense_enabled else ("keyword",))
             },
-            self.answerer,
+            self.experiment_answerer,
             code_version,
+            describe_answerer=self.describe_answerer,
+            prices=self.config.model_prices,
         )
         return ExperimentService(
             store, runner, self.audit.record_decision, self.users.find_principal, readable
@@ -305,6 +403,10 @@ def get_version_service(request: Request) -> DocumentVersionService:
 
 def get_chat_service(request: Request) -> ChatService:
     return get_services(request).chat
+
+
+def get_agent_service(request: Request) -> AgentService:
+    return get_services(request).agent
 
 
 def get_search_service(request: Request) -> SearchService:

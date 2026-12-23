@@ -1,9 +1,12 @@
 """Run every case of an experiment's dataset with one configuration."""
 
 import logging
+import math
 import time
 from collections.abc import Callable, Mapping
 from uuid import uuid4
+
+from langchain_core.callbacks import get_usage_metadata_callback
 
 from eke_ops.modules.agents.rag import ABSTAIN
 from eke_ops.modules.chatbot.answer_model_unavailable import AnswerModelUnavailable
@@ -27,7 +30,10 @@ from .recording_retriever import RecordingRetriever
 from .run_record import RunRecord
 
 Answerer = Callable[[Principal, AskRequest], AskResponse]
-AnswererFactory = Callable[[Retriever, str], Answerer]
+# Builds the answer pipeline for a configuration's options over a recording retriever.
+AnswererFactory = Callable[[Retriever, dict], Answerer]
+# Prices in USD per million tokens, by model name: {"model": {"input": 0.1, "output": 0.4}}.
+Prices = Mapping[str, Mapping[str, float]]
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +57,8 @@ class ExperimentRunner:
         answerer: AnswererFactory,
         code_version: Callable[[], str],
         clock: Callable[[], float] = time.perf_counter,
+        describe_answerer: Callable[[dict], dict] | None = None,
+        prices: Prices | None = None,
     ) -> None:
         self.store = store
         self.find_principal = find_principal
@@ -59,6 +67,8 @@ class ExperimentRunner:
         self.answerer = answerer
         self.code_version = code_version
         self.clock = clock
+        self.describe_answerer = describe_answerer or (lambda options: {})
+        self.prices = prices or {}
 
     def run(
         self,
@@ -76,7 +86,10 @@ class ExperimentRunner:
                 evaluator_version=EVALUATOR_VERSION,
                 dataset_version=experiment.dataset_version,
                 dataset_checksum=dataset.checksum if dataset else "",
-                configuration=configuration.snapshot(),
+                configuration={
+                    **configuration.snapshot(),
+                    "answer": self.describe_answerer(configuration.options),
+                },
                 code_version=self.code_version(),
                 created_by_user_id=requested_by,
             )
@@ -107,7 +120,7 @@ class ExperimentRunner:
             if create_retriever is None:
                 raise RunFailed(f"retriever_unavailable:{configuration.retriever}")
             retriever = RecordingRetriever(create_retriever(configuration.options))
-            answer = self.answerer(retriever, configuration.answer_mode)
+            answer = self.answerer(retriever, configuration.options)
             scores: list[CaseScore] = []
             errors = 0
             for case in dataset.cases:
@@ -118,6 +131,7 @@ class ExperimentRunner:
                 else:
                     scores.append(score)
             metrics = summarize(scores, errors)
+            metrics.update(self._usage_summary(results))
             status = "succeeded" if errors == 0 else "failed"
             error = None if errors == 0 else "case_errors"
         except RunFailed as exc:
@@ -136,17 +150,18 @@ class ExperimentRunner:
         principal = self.find_principal(case.user_id)
         if principal is None:
             return CaseResultRecord(case.id, error="unknown_user"), None
-        retriever.hits = []
+        retriever.reset()
         started = self.clock()
         try:
-            response = answer(
-                principal,
-                AskRequest(
-                    question=case.question,
-                    top_k=configuration.top_k,
-                    mode=configuration.answer_mode,
-                ),
-            )
+            with get_usage_metadata_callback() as usage:
+                response = answer(
+                    principal,
+                    AskRequest(
+                        question=case.question,
+                        top_k=configuration.top_k,
+                        mode=configuration.answer_mode,
+                    ),
+                )
         except AnswerModelUnavailable:
             raise
         except Exception as exc:  # one failing case must not hide the others
@@ -160,17 +175,57 @@ class ExperimentRunner:
         cited = tuple(dict.fromkeys(citation.chunk_id for citation in response.citations))
         abstained = response.answer == ABSTAIN or not cited
         score = score_case(
-            case, retrieved, cited, abstained, self.readable_chunks(principal), configuration.top_k
+            case,
+            retrieved,
+            cited,
+            abstained,
+            self.readable_chunks(principal),
+            configuration.top_k,
+            response.answer,
+            [citation.quote for citation in response.citations],
         )
+        input_tokens = sum(item.get("input_tokens", 0) for item in usage.usage_metadata.values())
+        output_tokens = sum(item.get("output_tokens", 0) for item in usage.usage_metadata.values())
         return (
             CaseResultRecord(
                 case_id=case.id,
                 retrieved_chunk_ids=retrieved,
                 answer_citation_chunk_ids=cited,
                 latency_ms=latency,
-                metrics=score.metrics(),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                metrics={**score.metrics(), "cost_usd": self._cost(usage.usage_metadata)},
                 access_violation_chunk_ids=score.access_violation_chunk_ids,
                 abstained=abstained,
             ),
             score,
         )
+
+    def _cost(self, usage: Mapping[str, Mapping[str, int]]) -> float | None:
+        """Estimate cost from configured prices; None when a used model has no price."""
+        if not usage:
+            return 0.0
+        total = 0.0
+        for model, counts in usage.items():
+            price = self.prices.get(model)
+            if price is None:
+                return None
+            total += counts.get("input_tokens", 0) * price.get("input", 0) / 1_000_000
+            total += counts.get("output_tokens", 0) * price.get("output", 0) / 1_000_000
+        return round(total, 6)
+
+    @staticmethod
+    def _usage_summary(results: list[CaseResultRecord]) -> dict:
+        latencies = sorted(item.latency_ms for item in results if item.error is None)
+        costs = [item.metrics.get("cost_usd") for item in results if item.error is None]
+        return {
+            "latency_ms_mean": round(sum(latencies) / len(latencies), 1) if latencies else None,
+            "latency_ms_p95": (
+                latencies[max(math.ceil(0.95 * len(latencies)) - 1, 0)] if latencies else None
+            ),
+            "input_tokens": sum(item.input_tokens for item in results),
+            "output_tokens": sum(item.output_tokens for item in results),
+            "cost_usd": (
+                round(sum(costs), 6) if costs and all(c is not None for c in costs) else None
+            ),
+        }

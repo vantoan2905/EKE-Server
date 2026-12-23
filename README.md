@@ -417,6 +417,36 @@ To run Qdrant locally, start the stack with the `EKE-Infra/compose.qdrant.yaml`
 overlay. It runs Qdrant, builds the API with fastembed, caches models in a
 volume and sets `QDRANT_URL` for the API and worker.
 
+## Knowledge agent
+
+`POST /api/v1/agent/ask` runs a bounded LangGraph agent:
+`{"question": "...", "top_k": 5, "planner": "heuristic", "retriever": "hybrid", "max_tool_calls": 4}`.
+It requires the same `document:read` permission as chat.
+
+- **Tools.** The agent can only call `search` and `read_document`. Both run as
+  the signed-in identity through the same authorization code as `/search`;
+  neither takes a user or tenant argument. Each document read is audited.
+- **Budget and termination.** The run stops on an answer, an abstention,
+  `max_tool_calls` tool calls or eight steps. `terminated` reports which:
+  `answered`, `abstained`, `tool_budget`, `step_budget`, `uncited_answer` or
+  `invalid_citations`.
+- **Citations.** Evidence returned by tools is labelled S1, S2, and so on. An answer
+  must cite these labels. An answer with no citation, or with a label that no tool returned,
+  becomes an abstention. Cited chunks are rechecked against current access, as
+  in chat. `steps` lists each tool call and the labels it produced, without
+  document text.
+- **Untrusted evidence.** Model planners receive evidence inside escaped
+  `<evidence>` blocks and are told never to follow instructions in it.
+  Injected text cannot widen access or add citations: tools enforce access, and
+  the citation check rejects any label the run did not retrieve.
+
+Planners:
+
+| `planner` | Model | Behaviour |
+| --- | --- | --- |
+| `heuristic` (`heuristic-2`) | none | Splits compound questions into clauses and searches each one. For each clause, it cites the best sentence that contains most of the clause's focus words. For *when* and *how much* questions, that sentence must contain a number. Clauses without evidence are reported as unanswered. |
+| `openai`, `slm` | configured chat model | Chooses one JSON action per turn (prompt `agent-json-1`) |
+
 ## Evaluation and experiments
 
 The `evaluation` module computes retrieval and citation metrics. The
@@ -425,10 +455,28 @@ dataset. Each case is answered as the case's own user, so Recall@K, MRR and
 nDCG are measured against the evidence **that user may read**. A case for a
 user who may read nothing expects an abstention.
 
+Answer checks are deterministic lexical proxies, so no model acts as the judge:
+
+- `answer_f1`: token F1 against the expected answer
+- `key_fact_recall`: numbers, times and months from the expected answer that appear in the answer
+- `faithfulness`: share of the answer's claim sentences whose words mostly appear in the cited text
+- `citations_valid`: every cited chunk was retrieved or read in that run
+
+`evidence_recall` measures recall over everything a case retrieved, which
+matters for agents that search more than once. Summaries also report mean and
+p95 latency, input and output tokens, and estimated cost. Token counts come from
+the model responses. Cost needs `MODEL_PRICES_PER_MTOK`, a JSON map from model
+name to USD per million input and output tokens; without it, cost is `null`.
+
+A configuration can set `pipeline` to `rag` (default) or `agent`. With `agent`,
+`answer_mode` selects the planner (`extractive` means `heuristic`), and
+`max_tool_calls` sets the tool budget.
+
 Each run records:
 
 - the dataset version and a SHA-256 checksum of its cases
-- a snapshot of the configuration (retriever, `top_k`, answer mode)
+- a snapshot of the configuration (retriever, `top_k`, options) and of the answer
+  pipeline: pipeline, planner or mode, model and prompt version
 - the evaluator version and the backend build (`CODE_VERSION`, or `git describe`)
 - for every case: retrieved and cited chunk IDs, latency, metrics, abstention, and errors
 
@@ -453,7 +501,7 @@ uv run eke-ops-eval --json              # runs and per-case results as JSON
 ```
 
 The command stores each run and prints a comparison table. It exits with
-status 1 when any run reports an access violation or the dataset is invalid,
+status 1 when any run reports an access violation, an invalid citation or an invalid dataset,
 so CI can use it as a gate. Runs that use `dense` or `hybrid` are stored
 as failed with `retriever_unavailable` when `QDRANT_URL` is not set. Extractive
 answers cite every retrieved chunk, so citation precision equals precision@K

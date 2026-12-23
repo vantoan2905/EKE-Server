@@ -23,8 +23,7 @@ class OpenAIChatModel(BaseChatModel):
         payload = {
             "model": self.model,
             "input": [
-                {"role": roles[message.type], "content": message.content}
-                for message in messages
+                {"role": roles[message.type], "content": message.content} for message in messages
             ],
             "store": False,
             "max_output_tokens": 2048,
@@ -54,4 +53,14 @@ class OpenAIChatModel(BaseChatModel):
             raise RuntimeError("Invalid OpenAI response") from None
         if not content:
             raise RuntimeError("OpenAI returned no answer")
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+        usage = result.get("usage") or {}
+        message = AIMessage(
+            content=content,
+            response_metadata={"model_name": self.model},
+            usage_metadata={
+                "input_tokens": int(usage.get("input_tokens", 0)),
+                "output_tokens": int(usage.get("output_tokens", 0)),
+                "total_tokens": int(usage.get("total_tokens", 0)),
+            },
+        )
+        return ChatResult(generations=[ChatGeneration(message=message)])
