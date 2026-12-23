@@ -13,6 +13,7 @@ from .experiment_configuration import ExperimentConfiguration
 from .experiment_result import ExperimentResult
 from .experiment_run import ExperimentRun
 from .password_reset_token import PasswordResetToken
+from .trace import Trace
 from .user import User
 from .workspace import Workspace
 
@@ -32,4 +33,5 @@ __all__ = [
     "ExperimentConfiguration",
     "ExperimentRun",
     "ExperimentResult",
+    "Trace",
 ]

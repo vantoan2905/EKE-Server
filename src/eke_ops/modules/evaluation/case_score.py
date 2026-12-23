@@ -2,7 +2,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 
 from .answer_metrics import answer_f1, citations_valid, faithfulness, key_fact_recall
-from .dataset import EvaluationCaseSpec
+from .evaluation_case_spec import EvaluationCaseSpec
 from .metrics import citation_precision, citation_recall, ndcg_at_k, recall_at_k, reciprocal_rank
 
 

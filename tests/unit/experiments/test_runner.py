@@ -47,10 +47,20 @@ class MemoryStore:
         self.runs[run.id] = run
         return run
 
-    def finish_run(self, run_id, status, metrics, error, results):
+    def finish_run(self, run_id, status, metrics, error, results, attempts=None):
+        if attempts is not None and self.runs[run_id].attempts != attempts:
+            return self.runs[run_id]
         self.runs[run_id] = replace(self.runs[run_id], status=status, metrics=metrics, error=error)
         self.results[run_id] = list(results)
         return self.runs[run_id]
+
+    def claim_run(self):
+        for run in self.runs.values():
+            if run.status == "queued":
+                claimed = replace(run, status="running", attempts=run.attempts + 1)
+                self.runs[run.id] = claimed
+                return claimed
+        return None
 
     def get_run(self, run_id):
         return self.runs.get(run_id)
@@ -250,3 +260,42 @@ def test_run_records_model_usage_and_cost():
     assert run.metrics["input_tokens"] == 100  # the second case abstains without a model call
     assert run.metrics["cost_usd"] == 0.0002
     assert run.metrics["latency_ms_mean"] == 1.0
+
+
+def test_background_runs_wait_for_the_worker():
+    store = MemoryStore()
+    store.experiments["exp"] = EXPERIMENT
+    svc, audit = service(store)
+    queued = svc.start_run(USERS["admin"], "exp", "keyword", background=True)
+    assert queued.status == "queued" and store.results.get(queued.id) is None
+    assert audit[-1][2:] == ("experiment_run", queued.id, True, "queued")
+    assert svc.process_next() is True
+    done = store.runs[queued.id]
+    assert (done.status, done.attempts) == ("succeeded", 1)
+    assert len(store.results[queued.id]) == 2
+    assert svc.process_next() is False
+
+
+def test_a_background_run_fails_when_its_dataset_changed_after_queueing():
+    store = MemoryStore()
+    store.experiments["exp"] = EXPERIMENT
+    svc, _ = service(store)
+    queued = svc.start_run(USERS["admin"], "exp", "keyword", background=True)
+    store.dataset = DatasetSnapshot("ds", 1, "org", CASES[:1])
+    svc.process_next()
+    assert (store.runs[queued.id].status, store.runs[queued.id].error) == (
+        "failed",
+        "dataset_changed",
+    )
+
+
+def test_a_stale_attempt_does_not_overwrite_a_newer_one():
+    store = MemoryStore()
+    store.experiments["exp"] = EXPERIMENT
+    svc, _ = service(store)
+    queued = svc.start_run(USERS["admin"], "exp", "keyword", background=True)
+    stale = store.claim_run()
+    store.runs[queued.id] = replace(stale, status="queued")
+    svc.process_next()
+    runner(store, FakeRetriever(leak="budget")).execute(stale, EXPERIMENT)
+    assert store.runs[queued.id].metrics["access_violations"] == 0

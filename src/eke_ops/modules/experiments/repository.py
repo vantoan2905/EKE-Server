@@ -1,8 +1,9 @@
 """SQLAlchemy persistence for datasets, experiments, runs and case results."""
 
 from collections.abc import Sequence
+from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -39,7 +40,11 @@ def _run(row: ExperimentRun) -> RunRecord:
         created_at=row.created_at,
         started_at=row.started_at,
         finished_at=row.finished_at,
+        attempts=row.attempts,
     )
+
+
+RUN_CHANNEL = "eke_experiment_runs"
 
 
 class ExperimentRepository:
@@ -147,9 +152,39 @@ class ExperimentRepository:
                 code_version=run.code_version,
                 created_by_user_id=run.created_by_user_id,
                 metrics={},
-                started_at=func.now(),
+                started_at=func.now() if run.status == "running" else None,
             )
             session.add(row)
+            session.flush()
+            if run.status == "queued":
+                session.execute(select(func.pg_notify(RUN_CHANNEL, run.id)))
+            session.refresh(row)
+            return _run(row)
+
+    def claim_run(self) -> RunRecord | None:
+        """Lease the oldest queued run, or one whose worker stopped renewing its lease."""
+        with Session(self.engine) as session, session.begin():
+            row = session.scalar(
+                select(ExperimentRun)
+                .where(
+                    or_(
+                        ExperimentRun.status == "queued",
+                        and_(
+                            ExperimentRun.status == "running",
+                            ExperimentRun.lease_until < func.now(),
+                        ),
+                    )
+                )
+                .order_by(ExperimentRun.created_at, ExperimentRun.id)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if row is None:
+                return None
+            row.status = "running"
+            row.attempts += 1
+            row.lease_until = func.now() + timedelta(minutes=30)
+            row.started_at = func.now()
             session.flush()
             session.refresh(row)
             return _run(row)
@@ -161,11 +196,17 @@ class ExperimentRepository:
         metrics: dict,
         error: str | None,
         results: Sequence[CaseResultRecord],
+        attempts: int | None = None,
     ) -> RunRecord:
         with Session(self.engine) as session, session.begin():
             row = session.get(ExperimentRun, run_id, with_for_update=True)
+            if attempts is not None and row.attempts != attempts:
+                # Another worker reclaimed the run after this lease expired.
+                return _run(row)
             row.status, row.metrics, row.error = status, metrics, error
             row.finished_at = func.now()
+            row.lease_until = None
+            session.execute(delete(ExperimentResult).where(ExperimentResult.run_id == run_id))
             session.add_all(
                 ExperimentResult(
                     run_id=run_id,

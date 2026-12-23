@@ -521,14 +521,56 @@ runs are audited.
 | `POST /api/v1/experiments` | Create an experiment for a dataset with 1–10 configurations |
 | `GET /api/v1/experiments/{id}` | Show an experiment |
 | `GET /api/v1/experiments/{id}/runs` | List runs, newest first |
-| `POST /api/v1/experiments/{id}/runs` | Run one configuration synchronously: `{"configuration_id": "..."}` |
+| `POST /api/v1/experiments/{id}/runs` | Run one configuration: `{"configuration_id": "...", "background": false}` |
 | `GET /api/v1/runs/{id}` | Show a run's snapshot and summary metrics |
+| `GET /api/v1/runs/{id}/events` | Stream status changes as server-sent events until the run finishes |
 | `GET /api/v1/runs/{id}/results` | List per-case results |
 | `GET /api/v1/evaluation/datasets/{id}/validation` | Check case users, expected evidence and expected citations |
 
-Runs execute in the request. Use a background worker for large datasets once
-it is available. Results contain chunk IDs and metrics, not document text.
+Without `background`, a run executes in the request. With `"background": true`
+the API stores the run as `queued` and returns it at once; the worker
+(`eke-ops-worker`) claims it and executes it. Follow progress by polling
+`GET /runs/{id}` or with the `events` stream. Results contain chunk IDs and
+metrics, not document text.
+
+### Background runs
+
+The queue is the `experiment_runs` table itself, so no Redis is needed. Queuing
+a run sends a PostgreSQL `NOTIFY` on `eke_experiment_runs`, and the worker also
+polls. A worker claims one run with `FOR UPDATE SKIP LOCKED`, so several workers
+never take the same run. Claiming increments `attempts` and sets a 30-minute
+lease. A run whose worker died stays `running` until the lease expires, then
+another worker claims it again. A worker stores results only while its attempt
+is still current, so a slow, stale worker cannot overwrite a newer attempt.
+
+The run snapshot is taken when the run is queued. If the dataset's checksum has
+changed by the time the worker starts, the run fails with `dataset_changed`.
+Background runs execute in the worker's environment: the example Compose file
+sets the worker's `OPENAI_API_KEY` to empty, so configurations that need OpenAI
+fail there with `answer_model_unavailable` unless you set it.
 
 The integration test in `tests/integration/experiments` runs the seeded
 experiment through the API. It needs `EKE_TEST_DATABASE_URL` pointing to a
 migrated database loaded with the demo fixture.
+
+## Traces and observability
+
+Every search, chat and agent request records a trace in `eke_dev.traces`,
+including denied and failed requests. A trace stores the question, the
+retriever and answer mode, latency, model input and output tokens, retrieved and
+cited chunk IDs, and the agent's steps. It never stores document text. A trace
+that cannot be written is logged and dropped, and the request still succeeds.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/traces?scope=mine` | Your recent traces; filter with `kind` (`search`, `chat`, `agent`) and `limit` |
+| `GET /api/v1/traces?scope=organization` | Your organization's traces; needs `trace:read` |
+| `GET /api/v1/traces/{id}` | One trace you own, or one in your organization with `trace:read` |
+| `GET /api/v1/observability/summary` | Requests, errors, denials, p50 and p95 latency and tokens per kind, plus access denials by reason from the audit log; `scope` and `hours` as above |
+
+`trace:read` belongs to the Platform Admin, Organization Admin and AI Engineer
+roles. Organization-wide reads are audited. Other users' traces are redacted:
+their question and agent search queries become `[redacted]`, and so does every
+chunk ID the viewer may not read. Counts stay visible. Traces of another
+organization return 404.
+

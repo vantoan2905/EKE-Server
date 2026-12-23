@@ -50,6 +50,7 @@ ROUTE_POLICIES = {
             "list_runs",
             "create_run",
             "get_run",
+            "run_events",
             "results",
             "validate_dataset",
         )

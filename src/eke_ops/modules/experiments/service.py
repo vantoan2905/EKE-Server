@@ -121,15 +121,35 @@ class ExperimentService:
         return experiment
 
     def start_run(
-        self, principal: Principal, experiment_id: str, configuration_id: str
+        self,
+        principal: Principal,
+        experiment_id: str,
+        configuration_id: str,
+        background: bool = False,
     ) -> RunRecord:
+        """Run now, or queue the run for the worker and return it as `queued`."""
         experiment = self._experiment(principal, experiment_id)
         configuration = experiment.configuration(configuration_id)
         if configuration is None:
             raise ExperimentRejected("unknown configuration for this experiment")
-        run = self.runner.run(experiment, configuration, principal.user_id)
+        if background:
+            run = self.runner.prepare(experiment, configuration, principal.user_id, "queued")
+        else:
+            run = self.runner.run(experiment, configuration, principal.user_id)
         self.audit(principal, ACTION, "experiment_run", run.id, True, run.status)
         return run
+
+    def process_next(self) -> bool:
+        """Worker entry point: execute one queued run; False when none is waiting."""
+        run = self.store.claim_run()
+        if run is None:
+            return False
+        experiment = self.store.get_experiment(run.experiment_id)
+        if experiment is None:
+            self.store.finish_run(run.id, "failed", {}, "experiment_not_found", [], run.attempts)
+        else:
+            self.runner.execute(run, experiment)
+        return True
 
     def list_runs(self, principal: Principal, experiment_id: str) -> list[RunRecord]:
         self._experiment(principal, experiment_id)

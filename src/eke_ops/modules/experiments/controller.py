@@ -1,8 +1,12 @@
 """Experiment and evaluation HTTP API."""
 
+import json
+import time
+from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 
 from eke_ops.api.dependencies import get_experiment_service
 from eke_ops.modules.identity.policy import AuthorizationDenied, Principal
@@ -19,6 +23,10 @@ from .dto import (
 from .experiment_not_found import ExperimentNotFound
 from .experiment_rejected import ExperimentRejected
 from .service import ExperimentService
+
+TERMINAL = {"succeeded", "failed", "illustrative"}
+EVENT_POLL_SECONDS = 1.0
+EVENT_TIMEOUT_SECONDS = 600
 
 ServiceDep = Annotated[ExperimentService, Depends(get_experiment_service)]
 PrincipalDep = Annotated[Principal, Depends(get_demo_principal)]
@@ -45,6 +53,7 @@ class ExperimentController(APIRouter):
             ("/experiments/{experiment_id}/runs", self.list_runs, "GET", list[RunResponse], 200),
             ("/experiments/{experiment_id}/runs", self.create_run, "POST", RunResponse, 201),
             ("/runs/{run_id}", self.get_run, "GET", RunResponse, 200),
+            ("/runs/{run_id}/events", self.run_events, "GET", None, 200),
             ("/runs/{run_id}/results", self.results, "GET", list[CaseResultResponse], 200),
             (
                 "/evaluation/datasets/{dataset_id}/validation",
@@ -110,17 +119,44 @@ class ExperimentController(APIRouter):
     ) -> RunResponse:
         """Run every dataset case with one configuration.
 
-        The run executes synchronously and is stored whether it succeeds or fails.
+        By default the run executes in the request. With `background: true` it is
+        queued for the worker and returned as `queued`; follow it with
+        `GET /runs/{id}` or `GET /runs/{id}/events`. Every run is stored whether it
+        succeeds or fails.
         Each case is answered as the case's user, and any retrieved or cited chunk
         that user may not read is reported as an access violation.
         """
         return RunResponse.of(
-            _call(lambda: service.start_run(principal, experiment_id, body.configuration_id))
+            _call(
+                lambda: service.start_run(
+                    principal, experiment_id, body.configuration_id, body.background
+                )
+            )
         )
 
     def get_run(self, run_id: str, principal: PrincipalDep, service: ServiceDep) -> RunResponse:
         """Show a run's configuration snapshot, versions and summary metrics."""
         return RunResponse.of(_call(lambda: service.get_run(principal, run_id)))
+
+    def run_events(
+        self, run_id: str, principal: PrincipalDep, service: ServiceDep
+    ) -> StreamingResponse:
+        """Stream run status changes as server-sent events until the run finishes."""
+        first = _call(lambda: service.get_run(principal, run_id))
+
+        def events() -> Iterator[str]:
+            run, last, deadline = first, None, time.monotonic() + EVENT_TIMEOUT_SECONDS
+            while True:
+                if run.status != last:
+                    last = run.status
+                    payload = RunResponse.of(run).model_dump(mode="json")
+                    yield f"event: status\ndata: {json.dumps(payload)}\n\n"
+                if run.status in TERMINAL or time.monotonic() > deadline:
+                    return
+                time.sleep(EVENT_POLL_SECONDS)
+                run = service.get_run(principal, run_id)
+
+        return StreamingResponse(events(), media_type="text/event-stream")
 
     def results(
         self, run_id: str, principal: PrincipalDep, service: ServiceDep

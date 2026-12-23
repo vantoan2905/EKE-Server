@@ -45,6 +45,7 @@ from eke_ops.modules.knowledge.service.document_ingestion_service import Documen
 from eke_ops.modules.knowledge.service.document_not_found import DocumentNotFound
 from eke_ops.modules.knowledge.service.document_version_service import DocumentVersionService
 from eke_ops.modules.knowledge.service.library_service import LibraryService
+from eke_ops.modules.observability import Tracer, TraceRepository, TraceService
 from eke_ops.modules.ocr.extraction import OCRExtractionService
 from eke_ops.modules.ocr.image_store import OCRImageStore
 from eke_ops.modules.ocr.ocr_run_store import OCRRunStore
@@ -214,6 +215,21 @@ class ApplicationServices:
             lambda: self.retrievers,
             self.config.search_default_retriever,
             self.audit.record_decision,
+            self.tracer,
+        )
+
+    @cached_property
+    def trace_store(self) -> TraceRepository:
+        return TraceRepository(self.engine)
+
+    @cached_property
+    def tracer(self) -> Tracer:
+        return Tracer(self.trace_store.save)
+
+    @cached_property
+    def traces(self) -> TraceService:
+        return TraceService(
+            self.trace_store, ReadableChunks(self.engine), self.audit.record_decision
         )
 
     @cached_property
@@ -324,7 +340,7 @@ class ApplicationServices:
                 raise RetrieverUnavailable(f"{name} retrieval is not configured")
             return self.knowledge_agent(self.retrievers[name], planner, max_tool_calls)
 
-        return AgentService(build, self.audit.record_decision, self.chat.verify)
+        return AgentService(build, self.audit.record_decision, self.chat.verify, self.tracer)
 
     @cached_property
     def chat(self) -> ChatService:
@@ -335,7 +351,9 @@ class ApplicationServices:
             current = self.users.find_principal(principal.user_id)
             return bool(current and checker.validate_citations(current, response.citations))
 
-        return ChatService(self.answerer(retriever), self.audit.record_decision, verify)
+        return ChatService(
+            self.answerer(retriever), self.audit.record_decision, verify, self.tracer
+        )
 
     @cached_property
     def experiments(self) -> ExperimentService:
@@ -415,6 +433,10 @@ def get_search_service(request: Request) -> SearchService:
 
 def get_experiment_service(request: Request) -> ExperimentService:
     return get_services(request).experiments
+
+
+def get_trace_service(request: Request) -> TraceService:
+    return get_services(request).traces
 
 
 def get_ocr_service(request: Request) -> ImageRecognitionService:

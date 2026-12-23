@@ -30,7 +30,10 @@ class ExperimentStore(Protocol):
         metrics: dict,
         error: str | None,
         results: Sequence[CaseResultRecord],
+        attempts: int | None = None,
     ) -> RunRecord: ...
+
+    def claim_run(self) -> RunRecord | None: ...
 
     def get_run(self, run_id: str) -> RunRecord | None: ...
 

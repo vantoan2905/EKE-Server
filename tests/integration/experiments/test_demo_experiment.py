@@ -68,6 +68,10 @@ def api():
             with engine.begin() as connection:
                 params = {"ids": created}
                 connection.execute(
+                    text("DELETE FROM eke_dev.traces WHERE user_id = ANY(:users)"),
+                    {"users": list(emails)},
+                )
+                connection.execute(
                     text(
                         "DELETE FROM eke_dev.audit_events WHERE resource_id = ANY(:ids) "
                         "OR resource_id IN (SELECT id FROM eke_dev.experiment_runs "
@@ -166,3 +170,63 @@ def test_keyword_experiment_respects_each_users_access(api):
         ).status_code
         == 403
     )
+
+
+def test_background_runs_are_executed_by_the_worker_and_streamed(api):
+    client, headers, created = api
+    admin = headers["user-admin"]
+    experiment = client.post(
+        "/api/v1/experiments",
+        headers=admin,
+        json={
+            "name": "Integration background",
+            "dataset_id": DATASET,
+            "configurations": [{"id": "keyword", "retriever": "keyword", "top_k": 3}],
+        },
+    ).json()
+    created.append(experiment["id"])
+    queued = client.post(
+        f"/api/v1/experiments/{experiment['id']}/runs",
+        headers=admin,
+        json={"configuration_id": experiment["configurations"][0]["id"], "background": True},
+    ).json()
+    assert queued["status"] == "queued"
+
+    experiments = client.app.state.services.experiments
+    while experiments.process_next():
+        pass
+    run = client.get(f"/api/v1/runs/{queued['id']}", headers=admin).json()
+    assert run["status"] == "succeeded", run["error"]
+    assert run["metrics"]["access_violations"] == 0
+
+    events = client.get(f"/api/v1/runs/{queued['id']}/events", headers=admin)
+    assert events.headers["content-type"].startswith("text/event-stream")
+    assert '"status": "succeeded"' in events.text
+
+
+def test_traces_are_recorded_and_redacted_for_colleagues(api):
+    client, headers, _ = api
+    employee, admin = headers["user-eng"], headers["user-admin"]
+    question = "When is the Atlas release?"
+    search = client.post("/api/v1/search", headers=employee, json={"query": question})
+    assert search.status_code == 200
+    assert (
+        client.post("/api/v1/agent/ask", headers=employee, json={"question": question}).status_code
+        == 200
+    )
+
+    mine = client.get("/api/v1/traces", headers=employee).json()
+    assert [trace["kind"] for trace in mine][:2] == ["agent", "search"]
+    assert mine[0]["question"] == question and mine[0]["status"] == "ok"
+    assert mine[0]["steps"] and mine[0]["cited_chunk_ids"]
+    assert client.get("/api/v1/traces?scope=organization", headers=employee).status_code == 403
+
+    everyone = client.get("/api/v1/traces?scope=organization", headers=admin).json()
+    colleague = next(trace for trace in everyone if trace["id"] == mine[0]["id"])
+    assert colleague["question"] == "[redacted]"
+    assert all(step.get("query") in (None, "[redacted]") for step in colleague["steps"])
+
+    summary = client.get("/api/v1/observability/summary", headers=employee).json()
+    assert summary["scope"] == "user"
+    kinds = summary["kinds"]
+    assert kinds["agent"]["requests"] >= 1 and kinds["search"]["requests"] >= 1

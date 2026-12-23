@@ -27,6 +27,7 @@ from .configuration_record import ConfigurationRecord
 from .experiment_record import ExperimentRecord
 from .ports import ExperimentStore
 from .recording_retriever import RecordingRetriever
+from .run_failed import RunFailed
 from .run_record import RunRecord
 
 Answerer = Callable[[Principal, AskRequest], AskResponse]
@@ -36,13 +37,6 @@ AnswererFactory = Callable[[Retriever, dict], Answerer]
 Prices = Mapping[str, Mapping[str, float]]
 
 logger = logging.getLogger(__name__)
-
-
-class RunFailed(Exception):
-    def __init__(self, error: str, metrics: dict | None = None) -> None:
-        super().__init__(error)
-        self.error = error
-        self.metrics = metrics or {}
 
 
 class ExperimentRunner:
@@ -70,19 +64,21 @@ class ExperimentRunner:
         self.describe_answerer = describe_answerer or (lambda options: {})
         self.prices = prices or {}
 
-    def run(
+    def prepare(
         self,
         experiment: ExperimentRecord,
         configuration: ConfigurationRecord,
         requested_by: str | None = None,
+        status: str = "running",
     ) -> RunRecord:
+        """Store a run with its snapshot; `queued` runs wait for a worker."""
         dataset = self.store.load_dataset(experiment.dataset_id)
-        run = self.store.start_run(
+        return self.store.start_run(
             RunRecord(
                 id=f"run-{uuid4().hex[:16]}",
                 experiment_id=experiment.id,
                 configuration_id=configuration.id,
-                status="running",
+                status=status,
                 evaluator_version=EVALUATOR_VERSION,
                 dataset_version=experiment.dataset_version,
                 dataset_checksum=dataset.checksum if dataset else "",
@@ -94,10 +90,27 @@ class ExperimentRunner:
                 created_by_user_id=requested_by,
             )
         )
+
+    def run(
+        self,
+        experiment: ExperimentRecord,
+        configuration: ConfigurationRecord,
+        requested_by: str | None = None,
+    ) -> RunRecord:
+        return self.execute(self.prepare(experiment, configuration, requested_by), experiment)
+
+    def execute(self, run: RunRecord, experiment: ExperimentRecord) -> RunRecord:
+        """Evaluate every case of a prepared run and store its results."""
+        dataset = self.store.load_dataset(experiment.dataset_id)
+        configuration = experiment.configuration(run.configuration_id)
         results: list[CaseResultRecord] = []
         try:
             if dataset is None:
                 raise RunFailed("dataset_not_found")
+            if configuration is None:
+                raise RunFailed("configuration_not_found")
+            if run.dataset_checksum and dataset.checksum != run.dataset_checksum:
+                raise RunFailed("dataset_changed")
             if dataset.version != experiment.dataset_version:
                 raise RunFailed(
                     "dataset_version_mismatch",
@@ -138,7 +151,7 @@ class ExperimentRunner:
             status, metrics, error = "failed", exc.metrics, exc.error
         except AnswerModelUnavailable as exc:
             status, metrics, error = "failed", {}, f"answer_model_unavailable:{exc}"
-        return self.store.finish_run(run.id, status, metrics, error, results)
+        return self.store.finish_run(run.id, status, metrics, error, results, run.attempts)
 
     def _run_case(
         self,

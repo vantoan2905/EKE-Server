@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Callable
-from typing import Literal, TypedDict
+from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
 
@@ -14,6 +14,7 @@ from eke_ops.modules.retrieval.ports import Retriever, SearchHit, SearchRequest
 
 from .actions import Abstain, Action, Answer, Invalid, ReadDocument, Search
 from .agent_result import AgentResult
+from .agent_state import AgentState
 from .agent_step import AgentStep
 from .evidence import EvidenceLedger
 from .planner_view import PlannerView
@@ -21,17 +22,6 @@ from .planner_view import PlannerView
 Planner = Callable[[PlannerView], Action]
 ReadHits = Callable[[Principal, str], list[SearchHit]]
 REFERENCE = re.compile(r"\[(S\d+)\]")
-
-
-class AgentState(TypedDict):
-    principal: Principal
-    question: str
-    top_k: int
-    ledger: EvidenceLedger
-    steps: list[AgentStep]
-    tool_calls: int
-    action: Action | None
-    result: AgentResult | None
 
 
 class KnowledgeAgent:

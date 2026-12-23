@@ -16,6 +16,7 @@ from eke_ops.modules.knowledge.controller import router as knowledge_router
 from eke_ops.modules.knowledge.graph.controller import router as graph_router
 from eke_ops.modules.knowledge.library_controller import router as library_router
 from eke_ops.modules.knowledge.version_controller import router as version_router
+from eke_ops.modules.observability.controller import router as observability_router
 from eke_ops.modules.ocr.controller import router as ocr_router
 from eke_ops.modules.retrieval.controller import router as search_router
 from eke_ops.modules.users.membership_controller import router as membership_router
@@ -33,6 +34,7 @@ router.include_router(chatbot_router)
 router.include_router(agent_router)
 router.include_router(search_router)
 router.include_router(experiments_router)
+router.include_router(observability_router)
 
 
 @router.get(

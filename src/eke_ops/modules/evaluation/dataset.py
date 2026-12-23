@@ -2,15 +2,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 
-
-@dataclass(frozen=True)
-class EvaluationCaseSpec:
-    id: str
-    user_id: str
-    question: str
-    authorized_relevant_chunk_ids: tuple[str, ...]
-    expected_answer: str
-    expected_citation_chunk_ids: tuple[str, ...]
+from .evaluation_case_spec import EvaluationCaseSpec
 
 
 @dataclass(frozen=True)

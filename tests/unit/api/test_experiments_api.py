@@ -53,7 +53,7 @@ def test_evaluator_starts_a_run(api):
     assert response.status_code == 201
     assert response.json()["metrics"] == {"recall_at_k": 1.0}
     assert "created_by_user_id" not in response.json()
-    service.start_run.assert_called_once_with(EVALUATOR, "exp", "c")
+    service.start_run.assert_called_once_with(EVALUATOR, "exp", "c", False)
 
 
 def test_unknown_runs_are_not_found(api):

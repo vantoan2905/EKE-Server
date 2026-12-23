@@ -2,11 +2,7 @@ from pydantic import BaseModel
 
 from eke_ops.modules.evaluation import DatasetIssue, DatasetSnapshot
 
-
-class DatasetIssueResponse(BaseModel):
-    case_id: str
-    code: str
-    chunk_ids: list[str]
+from .dataset_issue_response import DatasetIssueResponse
 
 
 class DatasetValidationResponse(BaseModel):

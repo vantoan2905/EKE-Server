@@ -2,13 +2,7 @@ from pydantic import BaseModel
 
 from eke_ops.modules.chatbot.dto import Citation
 
-
-class AgentStepResponse(BaseModel):
-    action: str
-    query: str | None = None
-    document_id: str | None = None
-    refs: list[str] = []
-    error: str | None = None
+from .agent_step_response import AgentStepResponse
 
 
 class AgentAskResponse(BaseModel):
