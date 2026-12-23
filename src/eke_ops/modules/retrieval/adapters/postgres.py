@@ -14,13 +14,33 @@ from eke_ops.modules.knowledge.service.document_not_found import DocumentNotFoun
 from eke_ops.modules.knowledge.service.version_access import revision_scope
 from eke_ops.modules.retrieval.ports import SearchHit, SearchRequest
 
+# Common question words carry no evidence; matching them would rank every chunk.
+STOP_WORDS = frozenset(
+    """a an and are as at be by can do does for from has have how i in is it its
+    me my of on or our please should tell that the their there these this to was we
+    were what when where which who why will with would you your""".split()
+)
+
+
+def keyword_query(query: str):
+    """Match any content word so natural-language questions find partial evidence.
+
+    `ts_rank_cd` still ranks chunks that cover more of the question first.
+    """
+    words = list(dict.fromkeys(re.findall(r"\w+", query.lower())))
+    words = ([word for word in words if word not in STOP_WORDS] or words)[:30]
+    terms = func.plainto_tsquery("simple", words[0])
+    for word in words[1:]:
+        terms = terms.op("||")(func.plainto_tsquery("simple", word))
+    return terms
+
 
 class PostgresKeywordRetriever:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
     def search(self, request: SearchRequest) -> list[SearchHit]:
-        if not request.query.strip() or not 1 <= request.top_k <= 20:
+        if not re.search(r"\w", request.query) or not 1 <= request.top_k <= 20:
             raise ValueError("query must be nonempty and top_k must be between 1 and 20")
         with Session(self.engine) as session, session.begin():
             # Lock policy-bearing rows until text has been selected, so changes
@@ -68,13 +88,7 @@ class PostgresKeywordRetriever:
                 if request.document_id:
                     raise DocumentNotFound()
                 return []
-            terms = func.plainto_tsquery("simple", request.query)
-            if request.document_id:
-                words = list(dict.fromkeys(re.findall(r"\w+", request.query.lower())))[:30]
-                if words:
-                    terms = func.plainto_tsquery("simple", words[0])
-                    for word in words[1:]:
-                        terms = terms.op("||")(func.plainto_tsquery("simple", word))
+            terms = keyword_query(request.query)
             vector = func.to_tsvector("simple", DocumentChunkRow.text)
             score = func.ts_rank_cd(vector, terms).label("score")
             version_filter = or_(
